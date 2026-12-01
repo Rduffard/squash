@@ -19,7 +19,7 @@
 .wm *, .wm *::before, .wm *::after { box-sizing: border-box; }
 .wm :is(h2,h3,p,ul,ol) { margin: 0; }
 .wm :is(button,input,select,textarea) { font: inherit; color: inherit; }
-.wm :is(button,input:not([type=checkbox]),select,textarea) {
+.wm :where(button,input:not([type=checkbox]),select,textarea) {
   border: 1px solid var(--wm-line);
   border-radius: 8px;
   background: var(--wm-panel);
@@ -116,6 +116,7 @@
 }
 .wm-card:hover { background: var(--wm-raised); }
 .wm-card[draggable=true] { cursor: grab; }
+.wm-card[draggable=true]:active { cursor: grabbing; }
 .wm-card-top, .wm-card-meta { display: flex; justify-content: space-between; align-items: center; gap: 5px; }
 .wm-card-top small, .wm-parent, .wm-card-meta { color: var(--wm-muted); font-size: .7rem; overflow-wrap: anywhere; }
 .wm .wm-item-title {
@@ -148,7 +149,7 @@
 .wm-waiting::before { content: "◇"; }
 .wm-ready::before { content: "✓"; }
 .wm-card-edits { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 4px; }
-.wm .wm-card-edits select { font-size: .68rem; padding: 2px 3px; min-height: 28px; }
+.wm .wm-card-edits select { font-size: .72rem; padding: 2px 4px; min-height: 28px; }
 .wm .wm-card-status { grid-column: 1 / -1; }
 .wm-tree { border: 1px solid var(--wm-line); border-radius: 12px; background: var(--wm-panel); }
 .wm-tree-head { padding: 11px; border-bottom: 1px solid var(--wm-line); }

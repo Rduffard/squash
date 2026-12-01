@@ -28,7 +28,7 @@ function Card({ item, people, items, edit, change, disabled, setDragging }) {
   }} onDragEnd={() => setDragging(null)}>
     <div className="wm-card-top">
       <span className="wm-type" data-type={item.type}>{types[item.type]}</span>
-      <small>#{item.number}</small>
+      <small title="Drag to move"><span aria-hidden="true">⠿ </span>#{item.number}</small>
     </div>
     <button type="button" className="wm-item-title" onClick={() => edit(item)}>{item.title}</button>
     {item.parentId && <div className="wm-parent">{items.get(item.parentId)?.title}</div>}
@@ -132,7 +132,8 @@ function WorkTree({ visible, all, items, edit, create }) {
             <button type="button" onClick={() => edit(item)} className="wm-item-title">{itemLabel(item)}</button>
             <span className="wm-tree-state">{item.waitingOn.length || item.readyToStart
               ? <Readiness item={item} items={items} /> : statuses[item.status]}</span>
-            <Progress progress={item.progress} label={item.title + " progress"} />
+            <Progress progress={item.type === "sprint" ? sprintProgress(all, item.id) : item.progress}
+              label={item.title + " progress"} />
             {item.type !== "subtask" && item.type !== "sprint" && <button className="wm-tree-add" type="button"
               aria-label={"Add child to " + item.title} onClick={() =>
                 create({ parentId: item.id, type: ["task", "bug"].includes(item.type) ? "subtask"
@@ -154,6 +155,11 @@ function WorkTree({ visible, all, items, edit, create }) {
     </header>
     {included.size ? branch(null) : <p className="wm-empty">No work items match this view.</p>}
   </section>;
+}
+
+function sprintProgress(items, id) {
+  const assigned = items.filter(item => item.sprintId === id);
+  return { done: assigned.filter(item => item.complete).length, total: assigned.length };
 }
 
 function ProjectDialog({ api, onClose, onCreated, onChanged, project, root }) {
@@ -280,13 +286,16 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
     (!readiness || (readiness === "ready" ? item.readyToStart : item.waitingOn.length > 0)) &&
     (!itemType || item.type === itemType) &&
     (view === "tree" || itemType || !planningTypes.has(item.type)));
-  const create = defaults => setSelection({ ...(sprint && sprint !== "unscheduled" ? { sprintId: sprint } : {}), ...defaults });
-  const sprintItems = sprint && sprint !== "unscheduled" ? model.items.filter(item => item.sprintId === sprint) : null;
-  const progress = sprintItems ? { done: sprintItems.filter(item => item.complete).length, total: sprintItems.length } : model.progress;
+  const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
+  const create = defaults => {
+    const type = defaults.type || itemType || "task";
+    setSelection({ type, sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults });
+  };
+  const progress = sprintSelected ? sprintProgress(model.items, sprint) : model.progress;
 
   return <>
     <div className="wm-summary">
-      <Progress progress={progress} label={sprintItems ? "Sprint progress" : "Project progress"} />
+      <Progress progress={progress} label={sprintSelected ? "Sprint progress" : "Project progress"} />
       <div className="wm-actions">
         <button type="button" onClick={() => { setError(""); refreshData(); }}>Refresh</button>
         {model.canAddMembers && <button type="button" onClick={() => setProjectSettings(true)}>Project settings</button>}
