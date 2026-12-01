@@ -214,3 +214,9 @@ Software Engineer & QA Professional
 
 This project was built as part of a full-stack engineering curriculum
 but designed with scalable SaaS architecture in mind.
+
+## Work Management
+
+Open **Work** from the dashboard or **Manage work** on a project. The Kanban and Work Tree use the same work API under `/squash/projects/:projectId/work`. Existing QA defects stay in the Defects view and can be linked to a work bug.
+
+This repository exports the shared Work Management component and its API client through package exports. Ops pins a source revision in its lockfile and supplies the Crossworld API URL and the signed-in user’s bearer token. When the shared frontend changes, update the Ops dependency to the new Squash commit and publish an Ops release.

@@ -329,14 +329,27 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
 
   useEffect(() => {
     const controller = new AbortController();
-    api("/squash/projects", { signal: controller.signal }).then(data => {
-      if (controller.signal.aborted) return;
-      setProjects(data);
-      setError("");
-    }, failure => {
-      if (!controller.signal.aborted) setError(failure.message);
-    });
-    return () => controller.abort();
+    let latest = 0;
+    async function load() {
+      if (document.hidden) return;
+      const id = ++latest;
+      try {
+        const data = await api("/squash/projects", { signal: controller.signal });
+        if (controller.signal.aborted || id !== latest) return;
+        setProjects(data);
+        setError("");
+      } catch (failure) {
+        if (!controller.signal.aborted && id === latest) setError(failure.message);
+      }
+    }
+    load();
+    const timer = setInterval(load, 15000);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
   }, [api, request]);
 
   const project = projects?.find(item => item._id === projectId) || projects?.[0];
@@ -347,6 +360,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
       : [...previous, created]);
     linkedProject?.(created._id);
     onProjectsChanged?.(created);
+    setRequest(value => value + 1);
   }
 
   return <section className="wm" aria-label="Project work">

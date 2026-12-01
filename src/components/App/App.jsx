@@ -141,7 +141,7 @@ function App() {
        ? previous.map(entry => entry._id === project._id ? project : entry)
        : [project, ...previous]);
    }, []);
- 
+
    // --- Bugs ---
   const addBug = useCallback(
     async (newBug) => {
