@@ -10,6 +10,7 @@ import Register from "../../pages/Register/Register.jsx";
 import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayout.jsx";
 import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 
+import WorkPage from "../../work/WorkPage.jsx";
 import Projects from "../../pages/Projects/Projects.jsx";
 import ProjectView from "../../pages/ProjectView/ProjectView.jsx";
 import Bugs from "../../pages/Bugs/Bugs.jsx";
@@ -135,7 +136,13 @@ function App() {
     );
   }, []);
 
-  // --- Bugs ---
+  const syncWorkProject = useCallback((project) => {
+     setProjects(previous => previous.some(entry => entry._id === project._id)
+       ? previous.map(entry => entry._id === project._id ? project : entry)
+       : [project, ...previous]);
+   }, []);
+ 
+   // --- Bugs ---
   const addBug = useCallback(
     async (newBug) => {
       const res = await fetch(`${API_BASE}/squash/bugs`, {
@@ -254,6 +261,7 @@ function App() {
             }
           />
 
+          <Route path="work/:projectId?" element={<WorkPage onProjectsChanged={syncWorkProject} />} />
           <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>

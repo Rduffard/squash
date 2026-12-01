@@ -8,4 +8,15 @@
 
 .dashboard-layout__main {
   flex: 1;
+  min-width: 0;
 }
+
+ @media (max-width: 760px) {
+   .dashboard-layout__body { flex-direction: column; }
+   .dashboard-layout__body .sidebar { width: 100%; border-radius: 0; padding: 7px; }
+   .dashboard-layout__body .sidebar__title { display: none; }
+   .dashboard-layout__body .sidebar__nav { flex-direction: row; flex-wrap: wrap; gap: 3px; }
+   .dashboard-layout__body .sidebar__link { padding: 6px 9px; }
+   .dashboard-layout__main { width: 100%; }
+ }
+ 

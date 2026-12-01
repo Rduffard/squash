@@ -40,7 +40,10 @@ export default function ProjectHeader({
               {hasRepo ? "Edit GitHub Repo" : "Link GitHub Repo"}
             </Button>
 
-            <Button onClick={onNewBug} className="project__new-bug-btn">
+            <Button variant="ghost" size="sm" onClick={() => navigate("/dashboard/work/" + projectId)}>
+               Manage work
+             </Button>
+             <Button onClick={onNewBug} className="project__new-bug-btn">
               + New Bug
             </Button>
           </div>
