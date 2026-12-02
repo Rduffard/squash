@@ -39,6 +39,7 @@ function Register() {
       // 2) signin immediately after signup
       const loginRes = await fetch(`${API_BASE}/auth/signin`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
@@ -57,7 +58,7 @@ function Register() {
       if (!meRes.ok) throw new Error(me.message || "Failed to fetch user");
 
       // 4) store
-      login(me, token);
+      login(me, token, Boolean(loginData.user));
 
       navigate("/dashboard", { replace: true });
     } catch (err) {

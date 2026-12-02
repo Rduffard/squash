@@ -1,5 +1,5 @@
 // src/contexts/AuthContext.jsx
-import { createContext, useEffect, useState } from "react";
+import { createContext, useEffect, useRef, useState } from "react";
 
 const AuthContext = createContext(null);
 
@@ -17,7 +17,7 @@ function readAuth() {
       const token = parsed?.token || null;
       const user = parsed?.user || null;
 
-      return { token, user };
+      return { token, user, shared: parsed?.shared === true };
     } catch {
       localStorage.removeItem(AUTH_KEY);
     }
@@ -49,8 +49,8 @@ function readAuth() {
   return { token: null, user: null };
 }
 
-function writeAuth({ token, user }) {
-  localStorage.setItem(AUTH_KEY, JSON.stringify({ token, user }));
+function writeAuth({ token, user, shared = false }) {
+  localStorage.setItem(AUTH_KEY, JSON.stringify({ token, user, shared }));
 }
 
 function clearAuth() {
@@ -64,46 +64,67 @@ export function AuthProvider({ children }) {
 
   const [user, setUser] = useState(initial.user);
   const [token, setToken] = useState(initial.token);
-  const [isLoading, setIsLoading] = useState(Boolean(initial.token));
+  const [isLoading, setIsLoading] = useState(true);
+  const epoch = useRef(0);
 
-  function login(userData, newToken) {
+  function login(userData, newToken, shared = false) {
     if (!newToken) return;
-
+    epoch.current++;
     setUser(userData);
     setToken(newToken);
-    writeAuth({ token: newToken, user: userData });
+    writeAuth({ token: newToken, user: userData, shared });
   }
 
-  function logout() {
+  async function logout() {
+    epoch.current++;
     setUser(null);
     setToken(null);
     clearAuth();
+    await fetch(`${API_BASE}/auth/session/logout`, { method: "POST", credentials: "include" }).catch(() => {});
   }
 
   useEffect(() => {
-    const { token: storedToken } = readAuth();
-
-    if (!storedToken) {
-      return;
+    let cancelled = false;
+    let pending = false;
+    async function refresh() {
+      if (pending) return;
+      pending = true;
+      const current = epoch.current;
+      const stored = readAuth();
+      try {
+        const response = await fetch(`${API_BASE}/auth/session`, { credentials: "include", cache: "no-store" });
+        if (response.ok) {
+          const account = await response.json();
+          if (!cancelled && current === epoch.current) login(account.user, account.token, true);
+          return;
+        }
+        if (!stored.shared && stored.token) {
+          const legacy = await fetch(`${API_BASE}/users/me`, { headers: { Authorization: `Bearer ${stored.token}` } });
+          if (legacy.ok) {
+            const me = await legacy.json();
+            if (!cancelled && current === epoch.current) login(me, stored.token);
+            return;
+          }
+        }
+        if (!cancelled && current === epoch.current) {
+          setUser(null);
+          setToken(null);
+          clearAuth();
+        }
+      } catch {
+        // A connection error does not revoke an existing browser session.
+      } finally {
+        pending = false;
+        if (!cancelled) setIsLoading(false);
+      }
     }
-
-    fetch(`${API_BASE}/users/me`, {
-      headers: { Authorization: `Bearer ${storedToken}` },
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Unauthorized");
-        return res.json();
-      })
-      .then((me) => {
-        setUser(me);
-        writeAuth({ token: storedToken, user: me });
-      })
-      .catch(() => {
-        setUser(null);
-        setToken(null);
-        clearAuth();
-      })
-      .finally(() => setIsLoading(false));
+    function visible() {
+      if (document.visibilityState === "visible") void refresh();
+    }
+    void refresh();
+    const timer = window.setInterval(visible, 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", visible);
+    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
   }, []);
 
   const value = { user, token, isLoading, login, logout };

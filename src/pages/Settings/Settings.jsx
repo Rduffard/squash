@@ -1,12 +1,8 @@
 import "./Settings.css";
+import { useAuth } from "../../hooks/useAuth.js";
 
 export default function Settings() {
-  // temporary hard-coded user
-  const user = {
-    name: "Romain Duffard",
-    email: "romain@example.com",
-    role: "QA Engineer → Software Engineer",
-  };
+  const { user } = useAuth();
 
   return (
     <section className="settings-page">
@@ -40,7 +36,7 @@ export default function Settings() {
                   <input
                     className="settings-card__input"
                     type="text"
-                    value={user.name}
+                    value={user?.name || ""}
                     readOnly
                   />
                 </label>
@@ -50,19 +46,16 @@ export default function Settings() {
                   <input
                     className="settings-card__input"
                     type="email"
-                    value={user.email}
+                    value={user?.email || ""}
                     readOnly
                   />
                 </label>
               </div>
 
               <div className="settings-card__footer">
-                <span className="settings-card__meta">
-                  Role: <strong>{user.role}</strong>
-                </span>
-                <button className="settings-card__link-button" type="button">
-                  Change password
-                </button>
+                <a className="settings-card__link-button" href="https://crossworldcreative.com/settings">
+                  Manage Crossworld credentials
+                </a>
               </div>
             </section>
 
