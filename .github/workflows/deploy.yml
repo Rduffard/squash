@@ -19,12 +19,13 @@ jobs:
   deploy:
     name: Lint, build, and deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     env:
       DEPLOY_HOST: ${{ secrets.VM_HOST }}
       DEPLOY_USER: ${{ secrets.VM_USER }}
       DEPLOY_PATH: /var/www/squash
+      SQUASH_BACKEND_REVISION: 6d1b7d1861bdf916b25daf604e45807ee7abeb5e
 
     steps:
       - name: Checkout repo
@@ -33,7 +34,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '22.17.1'
           cache: npm
 
       - name: Install dependencies
@@ -42,8 +43,34 @@ jobs:
       - name: Run lint
         run: npm run lint
 
+      - name: Checkout the backend used by this release
+        uses: actions/checkout@v4
+        with:
+          repository: Rduffard/crossworld_backend
+          ref: ${{ env.SQUASH_BACKEND_REVISION }}
+          path: .release-backend
+          persist-credentials: false
+
+      - name: Install backend and disposable verification tools
+        run: |
+          npm ci --prefix .release-backend
+          bash .release-backend/.github/scripts/install-test-mongo.sh
+          npx playwright install --with-deps chromium
+
+      - name: Verify the frontend and backend together
+        env:
+          SQUASH_BACKEND_DIR: .release-backend
+        run: npm run test:browser
+
+      - name: Require the tested backend in production
+        run: |
+          curl -fsS --retry 3 -D - -o /dev/null https://api.crossworldcreative.com/healthz |
+            tr -d '\r' | grep -Fix "x-crossworld-revision: $SQUASH_BACKEND_REVISION"
+
       - name: Build app
-        run: npm run build
+        run: |
+          npm run build
+          printf '{"frontend":"%s","testedBackend":"%s"}\n' "$GITHUB_SHA" "$SQUASH_BACKEND_REVISION" > dist/release.json
 
       - name: Start SSH agent
         uses: webfactory/ssh-agent@v0.9.0
@@ -65,3 +92,10 @@ jobs:
             --omit-dir-times \
             --no-perms \
             dist/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+
+      - name: Verify the hosted revision and Work route
+        run: |
+          curl -fsS --retry 3 "https://squash.crossworldcreative.com/release.json?revision=$GITHUB_SHA" |
+            jq -e --arg frontend "$GITHUB_SHA" --arg backend "$SQUASH_BACKEND_REVISION" \
+              '.frontend == $frontend and .testedBackend == $backend'
+          curl -fsS -o /dev/null https://squash.crossworldcreative.com/dashboard/work

@@ -12,16 +12,23 @@ function Progress({ progress, label = "Work complete" }) {
 }
 
 function Readiness({ item, items }) {
+  if (item.complete) return <span className="wm-ready">Verified complete</span>;
+  if (item.revalidationIds?.length) {
+    const names = [...new Set([...item.revalidationIds, ...item.waitingOn])]
+      .map(id => items.get(id)?.title || id).join(", ");
+    return <span className="wm-waiting">Revalidation required ({names})</span>;
+  }
   if (item.waitingOn.length) {
     const names = item.waitingOn.map(id => items.get(id)?.title).filter(Boolean).join(", ");
-    return <span className="wm-waiting" title={names}>Waiting on {item.waitingOn.length} prerequisite{item.waitingOn.length !== 1 ? "s" : ""}</span>;
+    return <span className="wm-waiting" title={names}>Waiting on {names}</span>;
   }
+  if (item.status === "done") return <span className="wm-waiting">Historical Done</span>;
   if (item.readyToStart) return <span className="wm-ready">Ready to start</span>;
   return null;
 }
 
 function Card({ item, people, items, edit, change, disabled, setDragging }) {
-  return <article className="wm-card" draggable={!disabled} onDragStart={event => {
+  return <article className="wm-card" draggable={!disabled && !(item.automaticCompletion && item.complete)} onDragStart={event => {
     event.dataTransfer.setData("application/x-squash-item", item.id);
     event.dataTransfer.effectAllowed = "move";
     setDragging(item.id);
@@ -43,8 +50,8 @@ function Card({ item, people, items, edit, change, disabled, setDragging }) {
         value={item.priority} onChange={event => change(item, { priority: event.target.value })} />
       <Select options={people} placeholder="Unassigned" aria-label={"Assignee for " + item.title} disabled={disabled}
         value={item.assigneeId || ""} onChange={event => change(item, { assigneeId: event.target.value || null })} />
-      <Select className="wm-card-status" options={statuses} aria-label={"Move " + item.title} disabled={disabled}
-        value={item.status} onChange={event => change(item, { status: event.target.value })} />
+      <Select className="wm-card-status" options={statuses} aria-label={"Move " + item.title} disabled={disabled || (item.automaticCompletion && item.complete)}
+        value={item.complete ? "done" : item.status} onChange={event => change(item, { status: event.target.value })} />
     </div>
   </article>;
 }
@@ -65,7 +72,7 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
     </label>
     <div className="wm-board" aria-label="Kanban board">
       {Object.entries(statuses).map(([status, name]) => {
-        const lane = visible.filter(item => item.status === status)
+        const lane = visible.filter(item => (item.complete ? "done" : item.status) === status)
           .sort((a, b) => rank.indexOf(b.priority) - rank.indexOf(a.priority) || a.number - b.number);
         return <section key={status} data-status={status} data-mobile-hidden={Boolean(mobileLane && mobileLane !== status)}
           className={"wm-lane" + (over === status ? " wm-lane--hover" : "")}
@@ -84,7 +91,7 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
             setDragging(null);
           }}>
           <header className="wm-lane-head">
-            <h3><i aria-hidden="true" />{name}<span>{lane.length}</span></h3>
+            <h3><i aria-hidden="true" />{name}<span>{status === "done" ? lane.filter(item => item.complete).length : lane.length}</span></h3>
             <button type="button" aria-label={"Add item to " + name} onClick={() => create({ status })}>+</button>
           </header>
           {lane.map(item => <Card key={item.id} {...{ item, people, items, edit, change, disabled, setDragging }} />)}
@@ -130,9 +137,9 @@ function WorkTree({ visible, all, items, edit, create }) {
               })}>{open ? "▾" : "▸"}</button> : <span className="wm-tree-toggle" />}
             <span className="wm-type" data-type={item.type}>{types[item.type]}</span>
             <button type="button" onClick={() => edit(item)} className="wm-item-title">{itemLabel(item)}</button>
-            <span className="wm-tree-state">{item.waitingOn.length || item.readyToStart
+            <span className="wm-tree-state">{item.complete || item.status === "done" || item.waitingOn.length || item.readyToStart
               ? <Readiness item={item} items={items} /> : statuses[item.status]}</span>
-            <Progress progress={item.type === "sprint" ? sprintProgress(all, item.id) : item.progress}
+            <Progress progress={item.type === "sprint" && !item.revalidationIds ? sprintProgress(all, item.id) : item.progress}
               label={item.title + " progress"} />
             {item.type !== "subtask" && item.type !== "sprint" && <button className="wm-tree-add" type="button"
               aria-label={"Add child to " + item.title} onClick={() =>
@@ -282,7 +289,8 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
     (!searchText || [item.title, item.description, "#" + item.number, ...item.labels].some(text => text.toLowerCase().includes(searchText))) &&
     (!priority || item.priority === priority) &&
     (!assignee || (item.assigneeId || "unassigned") === assignee) &&
-    (!sprint || (item.sprintId || "unscheduled") === sprint || item.id === sprint) &&
+    (!sprint || (item.sprintIds || (item.sprintId ? [item.sprintId] : [])).includes(sprint) ||
+      (sprint === "unscheduled" && !(item.sprintIds?.length || item.sprintId)) || item.id === sprint) &&
     (!readiness || (readiness === "ready" ? item.readyToStart : item.waitingOn.length > 0)) &&
     (!itemType || item.type === itemType) &&
     (view === "tree" || itemType || !planningTypes.has(item.type)));
@@ -291,7 +299,7 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
     const type = defaults.type || itemType || "task";
     setSelection({ type, sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults });
   };
-  const progress = sprintSelected ? sprintProgress(model.items, sprint) : model.progress;
+  const progress = sprintSelected ? (items.get(sprint)?.revalidationIds ? items.get(sprint).progress : sprintProgress(model.items, sprint)) : model.progress;
 
   return <>
     <div className="wm-summary">

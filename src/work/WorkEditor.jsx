@@ -49,7 +49,9 @@ function WorkHistory({ detail, people, items }) {
       <li key={entry.at + index}>
         <strong>{people[entry.actorId] || "Project member"}</strong>
         {" "}{({ created: "created this item", updated: "edited this item",
-          commented: "added a comment", attached: "added an attachment" })[entry.type]}
+          commented: "added a comment", attached: "added an attachment",
+          revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
+          revalidated: "revalidated this item" })[entry.type]}
         <time dateTime={entry.at}>{formatDate(entry.at)}</time>
         {entry.changes && <ul>{Object.entries(entry.changes).map(([key, change]) =>
           <li key={key}>{fields[key] || key} · {display(change.from)} → {display(change.to)}</li>)}</ul>}
@@ -67,6 +69,43 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const file = useRef(null);
+  const saving = useRef(false);
+  const storageKey = model.actorId ? "squash:pending:" + model.actorId + ":" + root : null;
+  const [pending, setPending] = useState(() => {
+    if (id || !storageKey) return null;
+    try {
+      return JSON.parse(sessionStorage.getItem(storageKey));
+    } catch {
+      return null;
+    }
+  });
+
+  function remember(operation) {
+    setPending(operation);
+    if (!storageKey) return;
+    try {
+      if (operation) sessionStorage.setItem(storageKey, JSON.stringify(operation));
+      else sessionStorage.removeItem(storageKey);
+    } catch {
+      // The currently open editor can still retry if browser storage is disabled.
+    }
+  }
+
+  async function sendCreation(operation, firstAttempt = false) {
+    if (Date.now() - operation.startedAt >= 168 * 60 * 60 * 1000) {
+      throw new Error("The retry window has elapsed. Check the project for this item before starting a new creation.");
+    }
+    try {
+      const result = await api(root, { method: "POST", body: operation.payload, operationId: operation.id });
+      if (!result?.id) throw new Error("Creation could not be confirmed. Retry this submission.");
+    } catch (failure) {
+      if (firstAttempt && [400, 409].includes(failure.status)) remember(null);
+      throw failure;
+    }
+    remember(null);
+    onChanged();
+    onClose();
+  }
   const people = optionMap(model.people, person => person.name);
   const others = model.items.filter(item => item.id !== id);
   const parents = others.filter(item => parentTypes[draft.type].includes(item.type));
@@ -87,6 +126,8 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
   }
 
   async function run(operation) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError("");
     try {
@@ -94,6 +135,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
     } catch (failure) {
       setError(failure.message);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -102,7 +144,18 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
     event.preventDefault();
     run(async () => {
       const payload = { ...draft, labels: [...new Set(labels.split(",").map(s => s.trim()).filter(Boolean))] };
-      await api(root + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", body: payload });
+      if (!id) {
+        const operation = { id: crypto.randomUUID(), startedAt: Date.now(), payload };
+        remember(operation);
+        await sendCreation(operation, true);
+        return;
+      }
+      try {
+        await api(root + "/" + id, { method: "PATCH", body: payload });
+      } catch (failure) {
+        if (id && draft.status !== current?.status) field("status", current?.status || selection.status);
+        throw failure;
+      }
       onChanged();
       onClose();
     });
@@ -141,13 +194,33 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
     });
   }
 
-  return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} onClose={onClose} wide>
+  return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} onClose={() => { if (!saving.current) onClose(); }} wide>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
       {[["details", "Details"], ["discussion", "Discussion"], ["history", "History"]].map(([key, name]) =>
         <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{name}</button>)}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
-    {section === "details" && <form className="wm-form" onSubmit={save}>
+    {section === "details" && current && (current.complete || current.status === "done") && <div className="wm-actions">
+      <span>{current.complete ? "Verified complete" : "Historical Done"}</span>
+      {!!current.revalidationIds?.length && <>
+        <span>Revalidation required ({[...new Set([...current.revalidationIds, ...current.waitingOn])]
+          .map(key => others.find(item => item.id === key)?.title || key).join(", ")})</span>
+        <button type="button" disabled={busy || current.waitingOn.length > 0} onClick={() => run(async () => {
+          await api(root + "/" + id, { method: "PATCH", body: { version: current.version, revalidate: true } });
+          onChanged();
+          onClose();
+        })}>Revalidate</button>
+      </>}
+    </div>}
+    {pending && <div className="wm-form wm-form--single">
+      <p>{busy ? "Submitting" : "Creation has not been confirmed"} · {pending.payload.title}</p>
+      {!busy && <>
+        <button type="button" className="wm-primary" onClick={() => run(() => sendCreation(pending))}>Retry submission</button>
+        <p>Check the project for this ticket before discarding the submission.</p>
+        <button type="button" onClick={() => remember(null)}>Discard pending submission</button>
+      </>}
+    </div>}
+    {section === "details" && !pending && <form className="wm-form" onSubmit={save}>
       <label className="wm-field-wide">Title
         <input value={draft.title} onChange={event => field("title", event.target.value)}
           autoFocus minLength={2} maxLength={140} required />
@@ -162,12 +235,13 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
           }));
         }} />
       </label>
-      <label>Status<Select options={statuses} value={draft.status} onChange={event => field("status", event.target.value)} /></label>
+      <label>Status<Select aria-label="Status" options={statuses} disabled={current?.automaticCompletion && current.complete}
+        value={current?.automaticCompletion && current.complete ? "done" : draft.status} onChange={event => field("status", event.target.value)} /></label>
       <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
       <label>Assignee<Select placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
         onChange={event => field("assigneeId", event.target.value || null)} /></label>
       {parentTypes[draft.type].length > 0 && <label>Parent
-        <Select placeholder="No parent" options={optionMap(parents)} required={draft.type === "subtask"}
+        <Select aria-label="Parent" placeholder="No parent" options={optionMap(parents)} required={draft.type === "subtask"}
           value={draft.parentId || ""} onChange={event => field("parentId", event.target.value || null)} />
       </label>}
       {draft.type !== "sprint" && <label>Sprint
@@ -193,7 +267,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
             <input type="checkbox" checked={draft.prerequisiteIds.includes(item.id)} onChange={event =>
               field("prerequisiteIds", event.target.checked ? [...draft.prerequisiteIds, item.id]
                 : draft.prerequisiteIds.filter(entry => entry !== item.id))} />
-            <span>{itemLabel(item)}</span><small>{item.complete ? "Complete" : statuses[item.status]}</small>
+            <span>{itemLabel(item)}</span><small>{item.complete ? "Verified complete" : item.status === "done" ? "Historical Done" : statuses[item.status]}</small>
           </label>)}
         </div> : <p className="wm-muted">Add another work item to set a prerequisite.</p>}
       </fieldset>

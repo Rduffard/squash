@@ -1,11 +1,16 @@
-﻿export function workApi(base, token) {
-  return async (path, { method = "GET", body, signal, download = false } = {}) => {
+export function workApi(base, token) {
+  return async (path, { method = "GET", body, signal, download = false, operationId } = {}) => {
     const multipart = body instanceof FormData;
+    if (operationId) {
+      const timeout = AbortSignal.timeout(30000);
+      signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    }
     const response = await fetch(base + path, {
       method,
       signal,
       credentials: "omit",
       headers: {
+        ...(operationId ? { "Idempotency-Key": operationId } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),
         ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
       },
