@@ -699,6 +699,71 @@ try {
   assert.equal((await downloadPromise).suggestedFilename(), "migration-fixture.txt");
   await joining.close();
 
+  {
+    await page.goto(policyPath);
+    await page.getByLabel("Kanban board").waitFor();
+    const beforeVolume = await page.evaluate(() => document.documentElement.scrollHeight);
+    const demoItems = [];
+    for (const status of ["backlog", "ready"]) {
+      for (let index = 0; index < 14; index++) {
+        const response = await page.request.post(policyRoot + "/work", {
+          headers: auth, data: { title: "Board sample " + status + " " + index, status },
+        });
+        assert.equal(response.status(), 201);
+        demoItems.push(await response.json());
+      }
+    }
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.getByRole("button", { name: "Board sample ready 13", exact: true }).waitFor();
+    const afterVolume = await page.evaluate(() => document.documentElement.scrollHeight);
+    assert.ok(afterVolume <= beforeVolume + 2, "Ticket volume should stay inside the board");
+    const backlog = page.getByRole("region", { name: "Backlog tickets", exact: true });
+    const ready = page.getByRole("region", { name: "Ready tickets", exact: true });
+    assert.equal(await backlog.evaluate(el => el.clientHeight), await ready.evaluate(el => el.clientHeight));
+    await backlog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await backlog.evaluate(el => el.scrollTop > 0));
+    assert.equal(await ready.evaluate(el => el.scrollTop), 0);
+    const card = ready.getByRole("button", { name: "Board sample ready 7", exact: true });
+    await card.scrollIntoViewIfNeeded();
+    const savedScroll = await ready.evaluate(el => el.scrollTop);
+    await card.click();
+    await settings.waitFor();
+    await settings.getByRole("button", { name: "Close dialog", exact: true }).click();
+    assert.ok(Math.abs((await ready.evaluate(el => el.scrollTop)) - savedScroll) <= 1);
+    await ready.evaluate(el => { el.scrollTop = 0; });
+    const transfer = await page.evaluateHandle(() => new DataTransfer());
+    const dragging = backlog.locator(".wm-card").first();
+    const bounds = await ready.boundingBox();
+    await dragging.dispatchEvent("dragstart", { dataTransfer: transfer });
+    await ready.dispatchEvent("dragover", { dataTransfer: transfer, clientY: bounds.y + bounds.height - 3 });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Ready tickets"]').scrollTop > 0);
+    await dragging.dispatchEvent("dragend", { dataTransfer: transfer });
+
+    await page.getByRole("button", { name: "Project settings", exact: true }).click();
+    await settings.getByRole("button", { name: "Visibility", exact: true }).click();
+    await settings.getByLabel("Project visibility").selectOption("public");
+    await settings.getByLabel("Public summary", { exact: true }).fill("Synthetic demonstration project");
+    await settings.getByRole("checkbox").check();
+    await settings.getByRole("button", { name: "Save visibility", exact: true }).click();
+    await settings.getByRole("link", { name: "Open public project page" }).waitFor();
+    await settings.getByRole("button", { name: "Public demo", exact: true }).click();
+    await settings.getByLabel("#" + demoItems[0].number + " " + demoItems[0].title).check();
+    await settings.getByLabel("#" + demoItems[14].number + " " + demoItems[14].title).check();
+    await settings.getByLabel("I confirm the selected item information can be public.").check();
+    await settings.getByRole("button", { name: "Publish demonstration", exact: true }).click();
+    await settings.getByText("Demonstration published.").waitFor();
+    const visitor = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await visitor.goto(origin + "/");
+    await visitor.getByRole("link", { name: "Explore Disposable policy project", exact: true }).click();
+    const showcase = visitor.getByRole("region", { name: "Public demonstration work" });
+    await showcase.getByRole("heading", { name: "#" + demoItems[0].number + " " + demoItems[0].title, exact: true }).waitFor();
+    assert.equal(await showcase.getByRole("heading", { name: "#" + demoItems[1].number + " " + demoItems[1].title, exact: true }).count(), 0);
+    await showcase.getByLabel("Find work").fill("ready");
+    assert.equal(await showcase.getByRole("heading", { level: 3 }).count(), 1);
+    assert.equal((await visitor.request.get(policyRoot + "/work")).status(), 401);
+    await visitor.close();
+  }
+
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

@@ -77,12 +77,16 @@
   display: grid;
   grid-template-columns: repeat(6, minmax(174px, 1fr));
   gap: 10px;
+  block-size: var(--wm-board-height, clamp(260px, 64dvh, 700px));
   overflow-x: auto;
+  overflow-y: hidden;
   padding-bottom: 12px;
   scrollbar-color: var(--wm-muted) transparent;
 }
 .wm-lane {
-  min-height: 280px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
   min-width: 0;
   padding: 7px;
   border: 1px solid var(--wm-line);
@@ -90,6 +94,8 @@
   background: color-mix(in srgb, var(--wm-panel) 65%, var(--wm-bg));
   --lane-color: #848aa1;
 }
+.wm-lane-body { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+.wm-lane-body:focus-visible { outline: 1px solid var(--wm-accent); outline-offset: -1px; }
 .wm-lane[data-status=ready] { --lane-color: #67a7db; }
 .wm-lane[data-status=in_progress] { --lane-color: #9587e2; }
 .wm-lane[data-status=review] { --lane-color: #dbb162; }
@@ -227,7 +233,8 @@
 
 @media (max-width: 760px) {
   .wm .wm-mobile-lane { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; color: var(--wm-muted); }
-  .wm-board { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .wm-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 100%; scroll-snap-type: x mandatory; }
+  .wm-lane { scroll-snap-align: start; }
   .wm-lane { min-height: 0; }
   .wm-lane[data-mobile-hidden=true] { display: none; }
   .wm-card { padding: 12px; }
@@ -279,3 +286,9 @@
 .wm .wm-dialog-tabs { flex-wrap: wrap; }
 
 .wm-access-members li > span { overflow-wrap: anywhere; }
+
+.wm-demo-options { max-height: 42vh; overflow-y: auto; min-width: 0; overflow-wrap: anywhere; }
+.wm-demo-options label { padding: 4px 6px; }
+.wm-public-demo { text-align: start; max-width: 740px; margin: 24px auto 0; min-width: 0; overflow-wrap: anywhere; }
+.wm-public-demo .wm-filters label { display: grid; gap: 4px; }
+.wm-public-demo .wm-history { padding: 0; }

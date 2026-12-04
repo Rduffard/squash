@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
 import { accessDenied, canRecoverDraft, itemLabel, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
 import { ProjectMembers, ProjectVisibility, ProjectVerificationPolicy, ProjectWorkflowTemplates, ProjectLifecycle } from "./ProjectAccess.jsx";
+import ProjectDemo from "./ProjectDemo.jsx";
 import ProjectInvitations from "./ProjectInvitations.jsx";
 import "./work.css";
 
@@ -62,17 +63,77 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
   const [dragging, setDragItem] = useState(null);
   const [over, setOver] = useState(null);
   const [mobileLane, setMobileLane] = useState("");
+  const board = useRef(null);
+  const autoScroll = useRef(null);
+  const frame = useRef(0);
   const rank = Object.keys(priorities);
+
+  useLayoutEffect(() => {
+    const element = board.current;
+    const viewport = window.visualViewport;
+    function fit() {
+      const top = element.getBoundingClientRect().top + window.scrollY;
+      const available = (viewport?.height || window.innerHeight) - top - 16;
+      const height = Math.max(260, Math.floor(available)) + "px";
+      if (element.style.getPropertyValue("--wm-board-height") !== height) {
+        element.style.setProperty("--wm-board-height", height);
+      }
+    }
+    const observer = new ResizeObserver(fit);
+    observer.observe(element.parentElement);
+    window.addEventListener("resize", fit);
+    viewport?.addEventListener("resize", fit);
+    fit();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      viewport?.removeEventListener("resize", fit);
+      cancelAnimationFrame(frame.current);
+    };
+  }, []);
+
+  function stopScroll() {
+    autoScroll.current = null;
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+  }
+
+  function scrollNearEdge(body, y) {
+    const { top, bottom, height } = body.getBoundingClientRect();
+    const threshold = Math.min(48, height / 3);
+    const step = y < top + threshold ? -1 : y > bottom - threshold ? 1 : 0;
+    if (!step || body.scrollHeight <= body.clientHeight) {
+      stopScroll();
+      return;
+    }
+    autoScroll.current = { body, step };
+    if (frame.current) return;
+    function advance() {
+      const target = autoScroll.current;
+      if (!target) return;
+      const before = target.body.scrollTop;
+      target.body.scrollTop += target.step * 10;
+      if (target.body.scrollTop === before) {
+        stopScroll();
+        return;
+      }
+      frame.current = requestAnimationFrame(advance);
+    }
+    frame.current = requestAnimationFrame(advance);
+  }
   function setDragging(id) {
     setDragItem(id);
-    if (!id) setOver(null);
+    if (!id) {
+      setOver(null);
+      stopScroll();
+    }
   }
   return <>
     <label className="wm-mobile-lane">Board column
       <Select options={statuses} placeholder="All columns" value={mobileLane}
         onChange={event => setMobileLane(event.target.value)} />
     </label>
-    <div className="wm-board" aria-label="Kanban board">
+    <div className="wm-board" ref={board} aria-label="Kanban board">
       {Object.entries(statuses).map(([status, name]) => {
         const lane = visible.filter(item => (item.complete ? "done" : item.status) === status)
           .sort((a, b) => rank.indexOf(b.priority) - rank.indexOf(a.priority) || a.number - b.number);
@@ -83,8 +144,12 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
             event.preventDefault();
             event.dataTransfer.dropEffect = "move";
             setOver(status);
+            scrollNearEdge(event.currentTarget.querySelector(".wm-lane-body"), event.clientY);
           }} onDragLeave={event => {
-            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOver(null);
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+              setOver(null);
+              stopScroll();
+            }
           }} onDrop={event => {
             if (!dragging || !allowDrop) return;
             event.preventDefault();
@@ -96,8 +161,10 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
             <h3><i aria-hidden="true" />{name}<span>{status === "done" ? lane.filter(item => item.complete).length : lane.length}</span></h3>
             {create && <button type="button" aria-label={"Add item to " + name} onClick={() => create({ status })}>+</button>}
           </header>
-          {lane.map(item => <Card key={item.id} {...{ item, people, items, edit, change, disabled, setDragging }} />)}
-          {!lane.length && <p className="wm-lane-empty">No work items</p>}
+          <div className="wm-lane-body" role="region" aria-label={name + " tickets"} tabIndex={0}>
+            {lane.map(item => <Card key={item.id} {...{ item, people, items, edit, change, disabled, setDragging }} />)}
+            {!lane.length && <p className="wm-lane-empty">No work items</p>}
+          </div>
         </section>;
       })}
     </div>
@@ -171,7 +238,7 @@ function sprintProgress(items, id) {
   return { done: assigned.filter(item => item.complete).length, total: assigned.length };
 }
 
-function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, people, policy, onRemoved }) {
+function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, people, policy, work, onRemoved }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState(project ? (project.archivedAt ? "lifecycle" : "member") : "project");
@@ -181,6 +248,7 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
   const templates = mode === "templates";
   const lifecycle = mode === "lifecycle";
   const invitations = mode === "invitations";
+  const demo = mode === "demo";
   const managed = Boolean(project?.role);
 
   async function submit(event) {
@@ -213,10 +281,13 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
       {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
       {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={invitations}
         onClick={() => { setMode("invitations"); setError(""); }}>Invitations</button>}
+      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={demo}
+        onClick={() => { setMode("demo"); setError(""); }}>Public demo</button>}
       {managed && <button type="button" aria-pressed={lifecycle} onClick={() => { setMode("lifecycle"); setError(""); }}>Lifecycle</button>}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
-    {invitations ? <ProjectInvitations api={api} project={project} /> :
+    {demo ? <ProjectDemo api={api} project={project} items={work} onChanged={result => { onCreated(result); onChanged(); }} /> :
+      invitations ? <ProjectInvitations api={api} project={project} /> :
       lifecycle ? <ProjectLifecycle api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} onRemoved={onRemoved} /> :
       managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
       templates ? <ProjectWorkflowTemplates api={api} root={root} people={people} /> :
@@ -476,7 +547,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
         setRecovered(null);
         setSelection(null);
       }} />}
-    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} people={model.people} policy={model.policy} onChanged={refreshData} onRemoved={closeUnavailable}
+    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} people={model.people} policy={model.policy} work={model.items} onChanged={refreshData} onRemoved={closeUnavailable}
       onClose={() => setProjectSettings(false)} />}
   </>;
 }
