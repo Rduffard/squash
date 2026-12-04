@@ -335,3 +335,11 @@
     margin-left: 0; /* stack naturally on mobile */
   }
 }
+
+.project__actions, .project__tabs { flex-wrap: wrap; max-width: 100%; }
+.project__header, .project__card { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 768px) {
+  .project__nav-row :is(button, a) { min-height: 44px; }
+  .dashboard-layout__body .sidebar__link { min-height: 44px; display: flex; align-items: center; }
+}

@@ -224,6 +224,8 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
   const root = "/squash/projects/" + project._id + "/work";
   const [model, setModel] = useState(null);
   const [defects, setDefects] = useState([]);
+  const [defectError, setDefectError] = useState("");
+  const [mutationErrors, setMutationErrors] = useState({});
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [priority, setPriority] = useState("");
@@ -245,7 +247,10 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
       const request = ++sequence;
       try {
         const data = await api(root, { signal: controller.signal });
-        if (!controller.signal.aborted && request === sequence) setModel(data);
+        if (!controller.signal.aborted && request === sequence) {
+          setModel(data);
+          setError("");
+        }
       } catch (failure) {
         if (!controller.signal.aborted && request === sequence) {
           if ([401, 403, 404].includes(failure.status)) {
@@ -271,20 +276,49 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api("/squash/bugs?projectId=" + project._id, { signal: controller.signal })
-      .then(data => setDefects(Array.isArray(data) ? data : data.bugs || []))
-      .catch(() => {});
-    return () => controller.abort();
+    let sequence = 0;
+    async function loadDefects() {
+      if (document.hidden) return;
+      const request = ++sequence;
+      try {
+        const data = await api("/squash/bugs?projectId=" + project._id, { signal: controller.signal });
+        if (controller.signal.aborted || request !== sequence) return;
+        setDefects(Array.isArray(data) ? data : data.bugs || []);
+        setDefectError("");
+      } catch (failure) {
+        if (controller.signal.aborted || request !== sequence) return;
+        if ([401, 403, 404].includes(failure.status)) setDefects([]);
+        setDefectError(failure.message);
+      }
+    }
+    loadDefects();
+    const timer = setInterval(loadDefects, 7000);
+    window.addEventListener("focus", loadDefects);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", loadDefects);
+    };
   }, [api, project._id, refresh]);
 
+  function dismissMutation(key) {
+    setMutationErrors(previous => {
+      const remaining = { ...previous };
+      delete remaining[key];
+      return remaining;
+    });
+  }
+
   async function change(item, patch) {
+    const key = item.id + ":" + Object.keys(patch).sort().join(",");
     setBusy(true);
-    setError("");
     try {
       await api(root + "/" + item.id, { method: "PATCH", body: { ...patch, version: item.version } });
-      setModel(await api(root));
+      dismissMutation(key);
     } catch (failure) {
-      setError(failure.message);
+      setMutationErrors(previous => ({
+        ...previous, [key]: { title: item.title, message: failure.message },
+      }));
     } finally {
       refreshData();
       setBusy(false);
@@ -339,6 +373,10 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
         value={itemType} onChange={event => setItemType(event.target.value)} />
     </div>
     {error && <p className="wm-error" role="alert">{error}</p>}
+    {defectError && <p className="wm-error" role="alert">QA defects: {defectError}</p>}
+    {Object.entries(mutationErrors).map(([key, failure]) =>
+      <p key={key} className="wm-error" role="alert">{failure.title}: {failure.message} <button type="button"
+        onClick={() => dismissMutation(key)}>Dismiss</button></p>)}
     {view === "board" ?
       <Kanban {...{ visible, items, people, change, create }} edit={setSelection} disabled={busy || !canCreate} allowDrop={!busy && canCreate} /> :
       <WorkTree {...{ visible, items, create }} all={model.items} edit={setSelection} />}
@@ -349,7 +387,7 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
   </>;
 }
 
-export default function WorkManagement({ api, initialProjectId = "", linkedProject, onProjectsChanged, onSignOut }) {
+export default function WorkManagement({ api, initialProjectId = "", linkedProject, projectsLink, onProjectsChanged, onSignOut }) {
   const [projects, setProjects] = useState(null);
   const [selectedId, setProjectId] = useState(initialProjectId);
   const projectId = linkedProject ? initialProjectId : selectedId;
@@ -383,7 +421,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
     };
   }, [api, request]);
 
-  const project = projects?.find(item => item._id === projectId) || projects?.[0];
+  const project = projectId ? projects?.find(item => item._id === projectId) : projects?.[0];
   function onCreated(created) {
     setProjectId(created._id);
     setProjects(previous => previous.some(item => item._id === created._id)
@@ -400,8 +438,9 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
         <h2>Work Management</h2>
       </div>
       <div className="wm-actions">
-        {projects?.length > 0 && <Select aria-label="Project" options={Object.fromEntries(projects.map(item => [item._id, item.name]))}
+        {projects?.length > 0 && <Select aria-label="Project" placeholder={project ? undefined : "Select a project"} options={Object.fromEntries(projects.map(item => [item._id, item.name]))}
           value={project?._id || ""} onChange={event => {
+            if (!event.target.value) return;
             setProjectId(event.target.value);
             linkedProject?.(event.target.value);
           }} />}
@@ -415,7 +454,9 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
     </nav>
     {error ? <p className="wm-error" role="alert">{error} <button type="button" onClick={() => setRequest(value => value + 1)}>Retry</button></p> :
       !projects ? <p className="wm-empty" role="status">Loading projects…</p> : null}
-    {projects && !project && <p className="wm-empty">Create a project to start organizing your work.</p>}
+    {projects && !project && (projectId
+      ? <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>
+      : <p className="wm-empty">Create a project to start organizing your work.</p>)}
     {project && <ProjectWorkspace key={project._id} {...{ api, project, view, onCreated }} />}
     {addingProject && <ProjectDialog {...{ api, onCreated }} onClose={() => setAddingProject(false)} />}
   </section>;

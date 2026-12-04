@@ -116,7 +116,7 @@ export default function BugView({ bugs = [], projects = [] }) {
                   <div className="bug__detail">
                     <dt className="bug__detail-label">Assignee</dt>
                     <dd className="bug__detail-value">
-                      {bug.assignee ? String(bug.assignee) : "Unassigned"}
+                      {bug.assignee ? (bug.assigneeName || "Unknown assignee") : "Unassigned"}
                     </dd>
                   </div>
 
@@ -155,7 +155,7 @@ export default function BugView({ bugs = [], projects = [] }) {
                 <article className="bug__card">
                   <h3 className="bug__card-title">Assignee</h3>
                   <p className="bug__card-text">
-                    {bug.assignee ? String(bug.assignee) : "Unassigned"}
+                    {bug.assignee ? (bug.assigneeName || "Unknown assignee") : "Unassigned"}
                   </p>
                 </article>
 

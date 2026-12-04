@@ -77,15 +77,16 @@ function App() {
         setLoading(true);
         setLoadError("");
 
-        const [p, b] = await Promise.all([
-          fetchJson(`${API_BASE}/squash/projects`),
-          fetchJson(`${API_BASE}/squash/bugs`),
+        const results = await Promise.allSettled([
+          fetchJson(API_BASE + "/squash/projects").then(data => {
+            if (!ignore) setProjects(asArray(data));
+          }),
+          fetchJson(API_BASE + "/squash/bugs").then(data => {
+            if (!ignore) setBugs(asArray(data));
+          }),
         ]);
-
-        if (ignore) return;
-
-        setProjects(asArray(p));
-        setBugs(asArray(b));
+        if (!ignore) setLoadError(results.map((result, index) => result.status === "rejected"
+          ? (index === 0 ? "Projects: " : "QA defects: ") + result.reason.message : "").filter(Boolean).join(" "));
       } catch (e) {
         if (ignore) return;
         setLoadError(e.message || "Failed to load data");

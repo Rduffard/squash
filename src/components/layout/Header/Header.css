@@ -118,3 +118,24 @@
   background: var(--color-card-bg);
   border-color: var(--color-accent);
 }
+
+@media (max-width: 760px) {
+  .app-header {
+    height: auto;
+    min-height: 56px;
+    padding: 8px 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .app-header .app-header__right,
+  .app-header .app-header__nav {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .app-header .app-header__user { overflow-wrap: anywhere; }
+  .app-header :is(.app-header__button, .app-header__logo, .app-header__link) {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

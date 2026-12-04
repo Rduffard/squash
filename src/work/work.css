@@ -252,3 +252,16 @@
   .wm .wm-header .wm-actions { width: 100%; }
   .wm .wm-header .wm-actions select { flex: 1; max-width: 100%; }
 }
+
+.wm-dialog > header h2 { min-width: 0; overflow-wrap: anywhere; }
+.wm-dialog > header button { flex-shrink: 0; }
+.wm-form :is(label, input, select) { max-width: 100%; min-width: 0; }
+
+@media (max-width: 760px) {
+  .wm .wm-actions { min-width: 0; max-width: 100%; }
+  .wm .wm-tabs { flex-wrap: wrap; }
+  .wm .wm-dialog :is(button, select), .wm .wm-actions :is(button, select),
+  .wm .wm-tabs button, .wm .wm-card-edits select { min-height: 44px; }
+  .wm .wm-dialog > header button { min-width: 44px; }
+  .wm-attachment { flex-wrap: wrap; }
+}

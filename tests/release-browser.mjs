@@ -100,7 +100,18 @@ try {
   const registered = await registration.json();
   const memberAuth = { Authorization: "Bearer " + (await signIn.json()).token };
   assert.equal((await page.request.get(root, { headers: memberAuth })).status(), 404);
+  const memberPage = await browser.newPage();
+  await memberPage.goto(origin + "/dashboard/work/" + project._id);
+  await memberPage.waitForURL("**/login");
+  await memberPage.getByLabel("Email").fill(member.email);
+  await memberPage.getByLabel("Password").fill(member.password);
+  await memberPage.getByRole("button", { name: "Log in", exact: true }).click();
+  await memberPage.waitForURL("**/dashboard/**");
+  await memberPage.goto(origin + "/dashboard/work/" + project._id);
+  await memberPage.getByText("Project unavailable", { exact: true }).waitFor();
   await Project.updateOne({ _id: project._id }, { $addToSet: { members: registered._id } });
+  await memberPage.reload();
+  await memberPage.getByLabel("Kanban board").waitFor();
   const ownerGraph = await page.request.get(root, { headers: auth });
   const memberGraph = await page.request.get(root, {
     headers: { ...memberAuth, "If-None-Match": ownerGraph.headers().etag },
@@ -125,6 +136,9 @@ try {
   assert.equal((await revoked).status(), 200);
   assert.equal((await page.request.get(root, { headers: memberAuth })).status(), 404);
   await settings.getByRole("button", { name: "Close dialog" }).click();
+  await memberPage.getByText("Project unavailable", { exact: true }).waitFor({ timeout: 20000 });
+  assert.equal(await memberPage.getByLabel("Kanban board").count(), 0);
+  await memberPage.close();
   const prerequisite = await createFixture({ title: "Required ticket" });
   const parent = await createFixture({ title: "Parent story", type: "story" });
   const blocked = await createFixture({ title: "Blocked browser ticket", prerequisiteIds: [prerequisite.id] });
@@ -208,6 +222,144 @@ try {
   const recovered = graph.items.filter(item => item.title === "Recovered browser submission");
   assert.equal(recovered.length, 1);
   assert.equal(graph.progress.done, 0);
+
+  const projectPath = root.replace(/\/work$/, "");
+  const linked = await page.request.patch(projectPath, {
+    headers: auth, data: { repoFullName: "disposable/fixture" },
+  });
+  assert.equal(linked.status(), 200);
+  const unlinked = await page.request.patch(projectPath, {
+    headers: auth, data: { name: "Long" + "Project".repeat(10), repoFullName: "" },
+  });
+  assert.equal(unlinked.status(), 200);
+  const refreshed = await (await page.request.get(projectPath, { headers: auth })).json();
+  assert.equal(refreshed.repoFullName, undefined);
+  assert.equal(refreshed.name, "Long" + "Project".repeat(10));
+
+  await page.request.patch(projectPath, { headers: auth, data: { repoFullName: "disposable/fixture" } });
+  await page.route("https://api.github.com/**", route => route.abort());
+  const overviewPath = origin + "/dashboard/projects/" + project._id;
+  await page.goto(overviewPath);
+  await page.getByRole("button", { name: "Edit GitHub Repo" }).click();
+  await page.getByLabel("Repo (owner/repo)", { exact: true }).fill("");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Link GitHub Repo", exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Link GitHub Repo", exact: true }).waitFor();
+  await page.getByText("No repo linked yet.", { exact: false }).waitFor();
+  assert.equal((await page.request.patch(projectPath, {
+    headers: memberAuth, data: { repoFullName: null },
+  })).status(), 404);
+
+  const bugPath = origin + "/squash/bugs";
+  const defect = { projectId: project._id, title: "Assignment fixture", priority: "medium" };
+  assert.equal((await page.request.post(bugPath, {
+    headers: auth, data: { ...defect, assignee: "000000000000000000000001" },
+  })).status(), 400);
+  const assigned = await page.request.post(bugPath, { headers: auth, data: { ...defect, assignee: project.owner } });
+  assert.equal(assigned.status(), 201);
+  assert.equal((await assigned.json()).assigneeName, "Browser Owner");
+  assert.equal((await page.request.post(bugPath, { headers: auth, data: { ...defect, assignee: null } })).status(), 201);
+
+  const selectedPath = origin + "/dashboard/work/" + project._id;
+  await page.goto(origin + "/dashboard/work/does-not-exist");
+  await page.getByText("Project unavailable", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Kanban board").count(), 0);
+  await page.getByLabel("Project", { exact: true }).selectOption(project._id);
+  await page.waitForURL(selectedPath);
+  await page.goBack();
+  await page.getByText("Project unavailable", { exact: true }).waitFor();
+  await page.goForward();
+  await page.waitForURL(selectedPath);
+  await page.reload();
+  await page.getByLabel("Kanban board").waitFor();
+
+  const concurrent = await createFixture({ title: "Concurrent draft check" });
+  const concurrentPage = await browser.newPage({ storageState: await page.context().storageState() });
+  await concurrentPage.goto(selectedPath);
+  for (const client of [page, concurrentPage]) {
+    await client.getByRole("button", { name: concurrent.title, exact: true }).click();
+  }
+  const stale = concurrentPage.getByRole("dialog");
+  await stale.getByLabel("Title", { exact: true }).fill("Preserved unsaved draft");
+  await dialog.getByLabel("Title", { exact: true }).fill("Saved in first context");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await stale.getByRole("button", { name: "Save changes" }).click();
+  await stale.getByRole("alert").waitFor();
+  assert.equal(await stale.getByLabel("Title", { exact: true }).inputValue(), "Preserved unsaved draft");
+  const stored = await (await page.request.get(root + "/" + concurrent.id, { headers: auth })).json();
+  assert.equal(stored.title, "Saved in first context");
+  await concurrentPage.close();
+
+  let failedRead = false;
+  await page.route(root, route => {
+    if (failedRead) return route.continue();
+    failedRead = true;
+    return route.fulfill({ status: 503, json: { message: "Fixture read failure" } });
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "Fixture read failure" }).waitFor();
+  await page.getByRole("alert").filter({ hasText: "Fixture read failure" }).waitFor({ state: "hidden", timeout: 15000 });
+
+  const projectBugs = bugPath + "?projectId=" + project._id;
+  let failedQA = false;
+  await page.route(projectBugs, route => {
+    if (failedQA) return route.continue();
+    failedQA = true;
+    return route.fulfill({ status: 503, json: { message: "Fixture QA read failure" } });
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const qaAlert = page.getByRole("alert").filter({ hasText: "Fixture QA read failure" });
+  await qaAlert.waitFor();
+  assert.ok(await page.getByLabel("Kanban board").isVisible());
+  await qaAlert.waitFor({ state: "hidden", timeout: 15000 });
+
+  const projectList = origin + "/squash/projects";
+  let listFailed = false;
+  await page.route(projectList, route => {
+    if (listFailed) return route.continue();
+    listFailed = true;
+    return route.fulfill({ status: 503, json: { message: "Fixture project list failure" } });
+  });
+  const listAlert = page.getByRole("alert").filter({ hasText: "Fixture project list failure" });
+  await listAlert.waitFor({ timeout: 20000 });
+  assert.ok(await page.getByLabel("Kanban board").isVisible());
+  await listAlert.getByRole("button", { name: "Retry" }).click();
+  await listAlert.waitFor({ state: "hidden" });
+
+  const removed = await Project.create({ name: "Removed fixture", owner: project.owner, members: [project.owner] });
+  await Project.deleteOne({ _id: removed._id });
+  await page.goto(origin + "/dashboard/work/" + removed._id);
+  await page.getByText("Project unavailable", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Kanban board").count(), 0);
+  await page.getByRole("link", { name: "Back to Projects" }).click();
+  await page.waitForURL("**/dashboard/projects");
+
+  const longTicket = await createFixture({ title: "LongTitle".repeat(14) });
+  for (const width of [320, 390, 760]) {
+    await mobile.setViewportSize({ width, height: 844 });
+    await mobile.goto(selectedPath);
+    await mobile.getByLabel("Kanban board").waitFor();
+    const trigger = mobile.getByRole("button", { name: "+ New item", exact: true });
+    await trigger.focus();
+    await mobile.keyboard.press("Enter");
+    const mobileDialog = mobile.getByRole("dialog");
+    await mobileDialog.waitFor();
+    assert.ok(await mobileDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    const close = await mobileDialog.getByRole("button", { name: "Close dialog" }).boundingBox();
+    assert.ok(close.width >= 44 && close.height >= 44);
+    await mobile.keyboard.press("Escape");
+    assert.ok(await trigger.evaluate(el => el === document.activeElement));
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await mobile.getByRole("button", { name: longTicket.title, exact: true }).tap();
+    await mobileDialog.waitFor();
+    assert.ok(await mobileDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await mobileDialog.getByRole("button", { name: "Close dialog" }).tap();
+    await mobile.goto(overviewPath);
+    await mobile.getByRole("heading", { name: refreshed.name, exact: true }).waitFor();
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  }
 
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {

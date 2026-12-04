@@ -31,14 +31,14 @@ export default function ProjectHeader({
 
         {project && (
           <div className="project__actions">
-            <Button
+            {project.role === "owner" && <Button
               variant="ghost"
               size="sm"
               onClick={onLinkRepo}
               className="project__link-repo-btn"
             >
               {hasRepo ? "Edit GitHub Repo" : "Link GitHub Repo"}
-            </Button>
+            </Button>}
 
             <Button variant="ghost" size="sm" onClick={() => navigate("/dashboard/work/" + projectId)}>
                Manage work
@@ -66,7 +66,7 @@ export default function ProjectHeader({
       {/* Header */}
       <header className="project__header">
         <h1 className="project__title">
-          {project ? project.name : `Project ${projectId}`}
+          {project ? project.name : "Project unavailable"}
         </h1>
 
         <p className="project__subtitle">

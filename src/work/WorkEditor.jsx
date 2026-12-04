@@ -13,8 +13,12 @@ export function WorkDialog({ title, onClose, children, wide = false }) {
   const heading = React.useId();
   useEffect(() => {
     const dialog = ref.current;
+    const trigger = document.activeElement;
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
   }, []);
   return <dialog className={"wm-dialog" + (wide ? " wm-dialog--wide" : "")} ref={ref}
     aria-labelledby={heading} onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -63,6 +67,8 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
   const { id } = selection;
   const [draft, setDraft] = useState(() => draftFor(selection));
   const [detail, setDetail] = useState(null);
+  const [detailError, setDetailError] = useState("");
+  const [detailRequest, setDetailRequest] = useState(0);
   const [section, setSection] = useState("details");
   const [labels, setLabels] = useState(() => (selection.labels || []).join(", "));
   const [comment, setComment] = useState("");
@@ -115,11 +121,15 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
-    api(root + "/" + id, { signal: controller.signal }).then(setDetail, failure => {
-      if (failure.name !== "AbortError") setError(failure.message);
+    api(root + "/" + id, { signal: controller.signal }).then(data => {
+      if (controller.signal.aborted) return;
+      setDetail(data);
+      setDetailError("");
+    }, failure => {
+      if (!controller.signal.aborted) setDetailError(failure.message);
     });
     return () => controller.abort();
-  }, [id, api, root, recentActivity]);
+  }, [id, api, root, recentActivity, detailRequest]);
 
   function field(key, value) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -153,7 +163,10 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
       try {
         await api(root + "/" + id, { method: "PATCH", body: payload });
       } catch (failure) {
-        if (id && draft.status !== current?.status) field("status", current?.status || selection.status);
+        if (failure.status === 409) {
+          if (failure.message.startsWith("Outstanding prerequisites")) field("status", current?.status || selection.status);
+          onChanged();
+        }
         throw failure;
       }
       onChanged();
@@ -200,6 +213,8 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
         <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{name}</button>)}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
+    {detailError && <p className="wm-error" role="alert">{detailError} <button type="button"
+      onClick={() => setDetailRequest(value => value + 1)}>Retry loading ticket</button></p>}
     {section === "details" && current && (current.complete || current.status === "done") && <div className="wm-actions">
       <span>{current.complete ? "Verified complete" : "Historical Done"}</span>
       {!!current.revalidationIds?.length && <>
@@ -293,7 +308,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
       </fieldset>
       <footer className="wm-field-wide wm-actions">
         {detail && detail.version !== draft.version && <button type="button"
-          onClick={() => { setDraft(draftFor(detail)); setLabels(detail.labels.join(", ")); setError(""); }}>Reload latest</button>}
+          onClick={() => { setDraft(draftFor(detail)); setLabels(detail.labels.join(", ")); setError(""); }}>Discard draft and load latest</button>}
         <button type="button" onClick={onClose}>Cancel</button>
         <button className="wm-primary" type="submit" disabled={busy}>{busy ? "Saving…" : id ? "Save changes" : "Create item"}</button>
       </footer>
