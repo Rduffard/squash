@@ -1,5 +1,7 @@
 export function workApi(base, token) {
   return async (path, { method = "GET", body, signal, download = false, operationId } = {}) => {
+    const credential = typeof token === "function" ? await token() : token;
+    signal?.throwIfAborted();
     const multipart = body instanceof FormData;
     if (operationId) {
       const timeout = AbortSignal.timeout(30000);
@@ -12,7 +14,7 @@ export function workApi(base, token) {
       cache: "no-store",
       headers: {
         ...(operationId ? { "Idempotency-Key": operationId } : {}),
-        ...(token ? { Authorization: "Bearer " + token } : {}),
+        ...(credential ? { Authorization: "Bearer " + credential } : {}),
         ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
       },
       body: body && !multipart ? JSON.stringify(body) : body,

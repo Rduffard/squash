@@ -1,6 +1,6 @@
 // src/components/App/App.jsx
-import { useCallback, useEffect, useState } from "react";
-import { Routes, Route, Navigate, useParams } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 
 import Landing from "../../pages/Landing/Landing.jsx";
 import Login from "../../pages/Login/Login.jsx";
@@ -18,9 +18,17 @@ import Settings from "../../pages/Settings/Settings.jsx";
 
 import ProtectedRoute from "../../components/ProtectedRoute/ProtectedRoute.jsx";
 import { useAuth } from "../../hooks/useAuth";
+import useVisibleRefresh from "../../hooks/useVisibleRefresh.js";
 
 // ✅ NEW
 import Preloader from "../../components/common/Preloader/Preloader.jsx";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
+const emptyCatalog = { projects: [], bugs: [], loadError: "" };
+
+function asArray(value) {
+  return [value, value?.projects, value?.bugs, value?.data].find(Array.isArray) || [];
+}
 
 function ProjectRedirect() {
   const { projectId } = useParams();
@@ -33,88 +41,66 @@ function BugRedirect({ bugs }) {
 }
 
 function App() {
-  const { token, user } = useAuth();
+  const { accountId, getToken, isLoading } = useAuth();
+  const { pathname } = useLocation();
+  const [catalog, setCatalog] = useState(null);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const needsCatalog = Boolean(accountId && !isLoading && /^\/dashboard(?:\/?|\/projects\/?|\/bugs\/[^/]+\/?)$/i.test(pathname));
+  const current = catalog?.accountId === accountId ? catalog : null;
+  const { projects, bugs, loadError } = current || emptyCatalog;
+  const loading = needsCatalog && !current;
 
-  const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
-
-  const [projects, setProjects] = useState([]);
-  const [bugs, setBugs] = useState([]);
-
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState("");
-
-  function asArray(maybe) {
-    if (Array.isArray(maybe)) return maybe;
-    if (Array.isArray(maybe?.projects)) return maybe.projects;
-    if (Array.isArray(maybe?.bugs)) return maybe.bugs;
-    if (Array.isArray(maybe?.data)) return maybe.data;
-    return [];
-  }
-
-  // --- initial load (when user+token are ready) ---
-  useEffect(() => {
-    let ignore = false;
-
-    async function fetchJson(url) {
-      const res = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+  const loadCatalog = useCallback(async signal => {
+    const token = await getToken();
+    if (!token || signal.aborted) return;
+    async function fetchJson(path) {
+      const res = await fetch(API_BASE + path, {
+        headers: { Authorization: `Bearer ${token}` }, signal,
       });
-
       const data = await res.json().catch(() => null);
-
       if (!res.ok) {
-        const message =
-          data?.message || data?.error || `Request failed (${res.status})`;
-        throw new Error(message);
+        throw Object.assign(new Error(data?.message || data?.error || `Request failed (${res.status})`), {
+          status: res.status,
+        });
       }
-
-      return data;
+      return asArray(data);
     }
-
-    async function load() {
-      if (!user || !token) {
-        setProjects([]);
-        setBugs([]);
-        setLoadError("");
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setLoadError("");
-
-        const results = await Promise.allSettled([
-          fetchJson(API_BASE + "/squash/projects").then(data => {
-            if (!ignore) setProjects(asArray(data));
-          }),
-          fetchJson(API_BASE + "/squash/bugs").then(data => {
-            if (!ignore) setBugs(asArray(data));
-          }),
-        ]);
-        if (!ignore) setLoadError(results.map((result, index) => result.status === "rejected"
-          ? (index === 0 ? "Projects: " : "QA defects: ") + result.reason.message : "").filter(Boolean).join(" "));
-      } catch (e) {
-        if (ignore) return;
-        setLoadError(e.message || "Failed to load data");
-        setProjects([]);
-        setBugs([]);
-      } finally {
-        if (!ignore) setLoading(false);
-      }
-    }
-
-    load();
-
-    return () => {
-      ignore = true;
+    const results = await Promise.allSettled([fetchJson("/squash/projects"), fetchJson("/squash/bugs")]);
+    if (signal.aborted) return;
+    const collection = (result, fallback) => {
+      if (result.status === "fulfilled") return result.value;
+      return [401, 403, 404].includes(result.reason.status) ? [] : fallback;
     };
-  }, [API_BASE, user, token]);
+    setCatalog(previous => {
+      const prior = previous?.accountId === accountId ? previous : emptyCatalog;
+      return {
+        accountId,
+        projects: collection(results[0], prior.projects),
+        bugs: collection(results[1], prior.bugs),
+        loadError: results.map((result, index) => result.status === "rejected"
+          ? (index === 0 ? "Projects: " : "QA defects: ") + result.reason.message : "").filter(Boolean).join(" "),
+      };
+    });
+  }, [accountId, getToken]);
+  useVisibleRefresh(loadCatalog, 15000, needsCatalog, catalogRevision);
+
+  const syncWorkProject = useCallback(project => {
+    setCatalog(previous => {
+      if (previous?.accountId !== accountId || !previous) return previous;
+      return {
+        ...previous,
+        projects: previous.projects.some(entry => entry._id === project._id)
+          ? previous.projects.map(entry => entry._id === project._id ? project : entry)
+          : [project, ...previous.projects],
+      };
+    });
+    setCatalogRevision(previous => previous + 1);
+  }, [accountId]);
 
   // --- Projects ---
   const addProject = useCallback(
     async (newProject) => {
+      const token = await getToken();
       const res = await fetch(`${API_BASE}/squash/projects`, {
         method: "POST",
         headers: {
@@ -132,21 +118,15 @@ function App() {
         throw new Error(message);
       }
 
-      setProjects((prev) => [created, ...prev]);
+      syncWorkProject(created);
       return created;
     },
-    [API_BASE, token],
+    [getToken, syncWorkProject],
   );
-
-  const syncWorkProject = useCallback((project) => {
-     setProjects(previous => previous.some(entry => entry._id === project._id)
-       ? previous.map(entry => entry._id === project._id ? project : entry)
-       : [project, ...previous]);
-   }, []);
 
   // ✅ NEW: Full-screen preloader during initial authenticated fetch
   // (Does not block Landing/Login/Register when logged out)
-  if (user && token && loading) {
+  if (loading) {
     return <Preloader text="Loading your workspace..." />;
   }
 

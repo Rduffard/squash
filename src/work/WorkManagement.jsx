@@ -5,6 +5,7 @@ import { ProjectMembers, ProjectVisibility, ProjectLifecycle } from "./ProjectAc
 import ProjectDemo from "./ProjectDemo.jsx";
 import ProjectInvitations from "./ProjectInvitations.jsx";
 import { getRepo, getRepoIssues } from "../utils/githubApi.js";
+import useVisibleRefresh from "../hooks/useVisibleRefresh.js";
 import "./work.css";
 
 function Progress({ progress, label = "Work complete" }) {
@@ -359,43 +360,29 @@ function ProjectWorkspace({ api, project, view, setView, onCreated, snapshot, ke
   const [recovered, setRecovered] = useState(null);
   const refreshData = useCallback(() => setRefresh(value => value + 1), []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let sequence = 0;
-    async function load() {
-      if (document.hidden) return;
-      const request = ++sequence;
-      try {
-        const data = await api(root, { signal: controller.signal });
-        if (!controller.signal.aborted && request === sequence) {
-          setModel(data);
-          if (data.role && !["owner", "worker"].includes(data.role)) {
-            setManualSelection(previous => previous?.editable ? null : previous);
-            setProjectSettings(false);
-          }
-          setError("");
+  const loadWork = useCallback(async signal => {
+    try {
+      const data = await api(root, { signal });
+      if (signal.aborted) return;
+      setModel(data);
+      if (data.role) setManualSelection(previous => {
+        if (!previous?.editable) return previous;
+        if (previous.id) {
+          const current = data.items.find(item => item.id === previous.id);
+          return current && !current.archivedAt && canEditTicket(data, current) ? previous : null;
         }
-      } catch (failure) {
-        if (!controller.signal.aborted && request === sequence) {
-          if (accessDenied(failure)) {
-            onUnavailable(projectId);
-            return;
-          }
-          setError(failure.message);
-        }
-      }
+        return ["owner", "worker"].includes(data.role) ||
+          data.role === "qa" && (previous.discipline === "qa" || previous.type === "bug") ? previous : null;
+      });
+      if (data.canAddMembers === false) setProjectSettings(false);
+      setError("");
+    } catch (failure) {
+      if (signal.aborted) return;
+      if (accessDenied(failure)) onUnavailable(projectId);
+      else setError(failure.message);
     }
-    load();
-    const timer = setInterval(load, 7000);
-    window.addEventListener("focus", load);
-    document.addEventListener("visibilitychange", load);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      window.removeEventListener("focus", load);
-      document.removeEventListener("visibilitychange", load);
-    };
-  }, [api, root, refresh, onUnavailable, projectId]);
+  }, [api, root, onUnavailable, projectId]);
+  useVisibleRefresh(loadWork, 7000, true, refresh);
 
   function dismissMutation(key) {
     setMutationErrors(previous => {
@@ -585,6 +572,7 @@ function ProjectWorkspace({ api, project, view, setView, onCreated, snapshot, ke
 export default function WorkManagement({ api, initialProjectId = "", linkedItemId, linkedProject, projectsLink, onProjectsChanged, onSignOut, initialView }) {
   const [projects, setProjects] = useState(null);
   const [drafts, setDrafts] = useState({});
+  const [request, setRequest] = useState(0);
   const keepDraft = useCallback((id, value) => {
     setDrafts(previous => {
       if (value) {
@@ -607,32 +595,17 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
 
   const [error, setError] = useState("");
   const [addingProject, setAddingProject] = useState(false);
-  const [request, setRequest] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let latest = 0;
-    async function load() {
-      if (document.hidden) return;
-      const id = ++latest;
-      try {
-        const data = await api("/squash/projects", { signal: controller.signal });
-        if (controller.signal.aborted || id !== latest) return;
-        setProjects(data);
-        setError("");
-      } catch (failure) {
-        if (!controller.signal.aborted && id === latest) setError(failure.message);
-      }
+  const loadProjects = useCallback(async signal => {
+    try {
+      const data = await api("/squash/projects", { signal });
+      if (signal.aborted) return;
+      setProjects(data);
+      setError("");
+    } catch (failure) {
+      if (!signal.aborted) setError(failure.message);
     }
-    load();
-    const timer = setInterval(load, 15000);
-    document.addEventListener("visibilitychange", load);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", load);
-    };
-  }, [api, request]);
+  }, [api]);
+  useVisibleRefresh(loadProjects, 15000, true, request);
 
   const hasUnavailableDraft = projects && Object.keys(drafts).some(id => !projects.some(item => item._id === id));
   const project = projectId ? projects?.find(item => item._id === projectId) : projects?.[0];
