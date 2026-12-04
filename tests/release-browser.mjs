@@ -57,6 +57,36 @@ try {
   const root = origin + "/squash/projects/" + project._id + "/work";
   const token = await page.evaluate(() => JSON.parse(localStorage.getItem("cw_auth")).token);
   const auth = { Authorization: "Bearer " + token };
+  const Project = require(resolve(backend, "src/modules/squash/projects/model"));
+  // Existing records did not store visibility or a per-member role mapping.
+  await Project.updateOne({ _id: project._id }, { $unset: { visibility: "", memberRoles: "", accessRevision: "" } });
+  const publicPage = await browser.newPage();
+  const share = origin + "/public/project/" + project._id;
+  await publicPage.goto(share);
+  await publicPage.getByRole("heading", { name: "Project unavailable" }).waitFor();
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByRole("button", { name: "Visibility", exact: true }).click();
+  await settings.getByRole("combobox").selectOption("public");
+  const saveVisibility = settings.getByRole("button", { name: "Save visibility" });
+  assert.equal(await saveVisibility.isEnabled(), false);
+  await settings.getByLabel("Public summary", { exact: true }).fill("This summary is deliberately published");
+  await settings.getByRole("checkbox").check();
+  await saveVisibility.click();
+  await settings.getByRole("link", { name: "Open public project page" }).waitFor();
+  await publicPage.reload();
+  await publicPage.getByRole("heading", { name: project.name, exact: true }).waitFor();
+  await publicPage.getByText("This summary is deliberately published", { exact: true }).waitFor();
+  await settings.getByRole("combobox").selectOption("private");
+  const privatized = page.waitForResponse(response =>
+    response.url() === root.replace(/\/work$/, "/visibility") && response.request().method() === "PATCH");
+  await saveVisibility.click();
+  assert.equal((await privatized).status(), 200);
+  await publicPage.reload();
+  await publicPage.getByRole("heading", { name: "Project unavailable" }).waitFor();
+  await publicPage.close();
+  await settings.getByRole("button", { name: "Close dialog" }).click();
+
   const createFixture = async data => {
     const response = await page.request.post(root, { data, headers: auth });
     assert.equal(response.status(), 201);
@@ -67,15 +97,34 @@ try {
   const registration = await page.request.post(origin + "/auth/signup", { data: { ...member, name: "Fixture Member" } });
   assert.equal(registration.status(), 201);
   const signIn = await page.request.post(origin + "/auth/signin", { data: member });
+  const registered = await registration.json();
   const memberAuth = { Authorization: "Bearer " + (await signIn.json()).token };
   assert.equal((await page.request.get(root, { headers: memberAuth })).status(), 404);
-  assert.equal((await page.request.post(root + "/members", { data: { email: member.email }, headers: auth })).status(), 200);
+  await Project.updateOne({ _id: project._id }, { $addToSet: { members: registered._id } });
   const ownerGraph = await page.request.get(root, { headers: auth });
   const memberGraph = await page.request.get(root, {
     headers: { ...memberAuth, "If-None-Match": ownerGraph.headers().etag },
   });
   assert.equal(memberGraph.status(), 200);
-  assert.equal((await memberGraph.json()).canAddMembers, false);
+  const legacyMembership = await memberGraph.json();
+  assert.equal(legacyMembership.role, "worker");
+  assert.equal(legacyMembership.canAddMembers, false);
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  const roleSelector = settings.getByRole("combobox", { name: "Role for Fixture Member" });
+  assert.equal(await roleSelector.inputValue(), "worker");
+  const roleChanged = page.waitForResponse(response => response.url().includes("/members/") &&
+    response.request().method() === "PATCH");
+  await roleSelector.selectOption("viewer");
+  assert.equal((await roleChanged).status(), 200);
+  const viewerGraph = await page.request.get(root, { headers: memberAuth });
+  assert.equal((await viewerGraph.json()).role, "viewer");
+  page.once("dialog", dialog => dialog.accept());
+  const revoked = page.waitForResponse(response => response.url().includes("/members/") &&
+    response.request().method() === "DELETE");
+  await settings.getByRole("button", { name: "Revoke access for Fixture Member" }).click();
+  assert.equal((await revoked).status(), 200);
+  assert.equal((await page.request.get(root, { headers: memberAuth })).status(), 404);
+  await settings.getByRole("button", { name: "Close dialog" }).click();
   const prerequisite = await createFixture({ title: "Required ticket" });
   const parent = await createFixture({ title: "Parent story", type: "story" });
   const blocked = await createFixture({ title: "Blocked browser ticket", prerequisiteIds: [prerequisite.id] });

@@ -80,7 +80,12 @@ export function AuthProvider({ children }) {
     setUser(null);
     setToken(null);
     clearAuth();
-    await fetch(`${API_BASE}/auth/session/logout`, { method: "POST", credentials: "include" }).catch(() => {});
+    await Promise.allSettled([
+      fetch(`${API_BASE}/auth/session/logout`, { method: "POST", credentials: "include" }),
+      ...(token ? [fetch(`${API_BASE}/auth/token/logout`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}` },
+      })] : []),
+    ]);
   }
 
   useEffect(() => {

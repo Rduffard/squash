@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
 import { itemLabel, optionMap, planningTypes, priorities, statuses, types } from "./workModel.js";
+import { ProjectMembers, ProjectVisibility } from "./ProjectAccess.jsx";
 import "./work.css";
 
 function Progress({ progress, label = "Work complete" }) {
@@ -92,7 +93,7 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
           }}>
           <header className="wm-lane-head">
             <h3><i aria-hidden="true" />{name}<span>{status === "done" ? lane.filter(item => item.complete).length : lane.length}</span></h3>
-            <button type="button" aria-label={"Add item to " + name} onClick={() => create({ status })}>+</button>
+            {create && <button type="button" aria-label={"Add item to " + name} onClick={() => create({ status })}>+</button>}
           </header>
           {lane.map(item => <Card key={item.id} {...{ item, people, items, edit, change, disabled, setDragging }} />)}
           {!lane.length && <p className="wm-lane-empty">No work items</p>}
@@ -141,7 +142,7 @@ function WorkTree({ visible, all, items, edit, create }) {
               ? <Readiness item={item} items={items} /> : statuses[item.status]}</span>
             <Progress progress={item.type === "sprint" && !item.revalidationIds ? sprintProgress(all, item.id) : item.progress}
               label={item.title + " progress"} />
-            {item.type !== "subtask" && item.type !== "sprint" && <button className="wm-tree-add" type="button"
+            {create && item.type !== "subtask" && item.type !== "sprint" && <button className="wm-tree-add" type="button"
               aria-label={"Add child to " + item.title} onClick={() =>
                 create({ parentId: item.id, type: ["task", "bug"].includes(item.type) ? "subtask"
                   : ({ milestone: "release", release: "epic", epic: "story" })[item.type] || "task" })}>+</button>}
@@ -174,6 +175,8 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root }) {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState(project ? "member" : "project");
   const member = mode === "member";
+  const visibility = mode === "visibility";
+  const managed = Boolean(project?.role);
 
   async function submit(event) {
     event.preventDefault();
@@ -194,12 +197,15 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root }) {
     }
   }
 
-  return <WorkDialog title={member ? "Add project member" : mode === "edit" ? "Edit project" : "Create project"} onClose={onClose}>
+  return <WorkDialog title={project ? "Project settings" : "Create project"} onClose={onClose}>
     {project && <nav className="wm-tabs wm-dialog-tabs" aria-label="Project settings">
       <button type="button" aria-pressed={member} onClick={() => { setMode("member"); setError(""); }}>Members</button>
-      <button type="button" aria-pressed={!member} onClick={() => { setMode("edit"); setError(""); }}>Project details</button>
+      <button type="button" aria-pressed={mode === "edit"} onClick={() => { setMode("edit"); setError(""); }}>Project details</button>
+      {managed && <button type="button" aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
+    {managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
+      visibility ? <ProjectVisibility api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} /> :
     <form key={mode} className="wm-form wm-form--single" onSubmit={submit}>
       {member ? <label>Crossworld account email<input type="email" name="email" required autoFocus /></label> :
         <>
@@ -210,7 +216,7 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root }) {
         <button type="button" onClick={onClose}>Cancel</button>
         <button className="wm-primary" disabled={busy}>{member ? "Add member" : mode === "edit" ? "Save project" : "Create project"}</button>
       </footer>
-    </form>
+    </form>}
   </WorkDialog>;
 }
 
@@ -241,7 +247,14 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
         const data = await api(root, { signal: controller.signal });
         if (!controller.signal.aborted && request === sequence) setModel(data);
       } catch (failure) {
-        if (!controller.signal.aborted && request === sequence) setError(failure.message);
+        if (!controller.signal.aborted && request === sequence) {
+          if ([401, 403, 404].includes(failure.status)) {
+            setModel(null);
+            setSelection(null);
+            setProjectSettings(false);
+          }
+          setError(failure.message);
+        }
       }
     }
     load();
@@ -295,10 +308,11 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
     (!itemType || item.type === itemType) &&
     (view === "tree" || itemType || !planningTypes.has(item.type)));
   const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
-  const create = defaults => {
+  const canCreate = !model.role || ["owner", "worker"].includes(model.role);
+  const create = canCreate ? defaults => {
     const type = defaults.type || itemType || "task";
     setSelection({ type, sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults });
-  };
+  } : null;
   const progress = sprintSelected ? (items.get(sprint)?.revalidationIds ? items.get(sprint).progress : sprintProgress(model.items, sprint)) : model.progress;
 
   return <>
@@ -307,7 +321,7 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
       <div className="wm-actions">
         <button type="button" onClick={() => { setError(""); refreshData(); }}>Refresh</button>
         {model.canAddMembers && <button type="button" onClick={() => setProjectSettings(true)}>Project settings</button>}
-        <button type="button" className="wm-primary" onClick={() => create({})}>+ New item</button>
+        {create && <button type="button" className="wm-primary" onClick={() => create({})}>+ New item</button>}
       </div>
     </div>
     <div className="wm-filters">
@@ -326,7 +340,7 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
     </div>
     {error && <p className="wm-error" role="alert">{error}</p>}
     {view === "board" ?
-      <Kanban {...{ visible, items, people, change, create }} edit={setSelection} disabled={busy} allowDrop={!busy} /> :
+      <Kanban {...{ visible, items, people, change, create }} edit={setSelection} disabled={busy || !canCreate} allowDrop={!busy && canCreate} /> :
       <WorkTree {...{ visible, items, create }} all={model.items} edit={setSelection} />}
     {selection && <WorkEditor {...{ selection, model, defects, api, root }}
       onChanged={refreshData} onClose={() => setSelection(null)} />}

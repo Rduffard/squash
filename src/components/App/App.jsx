@@ -10,6 +10,7 @@ import Register from "../../pages/Register/Register.jsx";
 import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayout.jsx";
 import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 
+import PublicProject from "../../work/PublicProject.jsx";
 import WorkPage from "../../work/WorkPage.jsx";
 import Projects from "../../pages/Projects/Projects.jsx";
 import ProjectView from "../../pages/ProjectView/ProjectView.jsx";
@@ -184,6 +185,7 @@ function App() {
 
   return (
     <Routes>
+        <Route path="/public/project/:projectId" element={<PublicProject />} />
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
