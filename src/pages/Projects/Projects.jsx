@@ -84,6 +84,7 @@ export default function Projects({
                 id={project._id}
                 name={project.name}
                 description={project.description}
+                status={project.role === "owner" ? "Owned" : "Shared"}
                 totalBugs={project.totalBugs}
                 openBugs={project.openBugs}
                 to={`/dashboard/projects/${project._id}`}

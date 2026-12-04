@@ -11,6 +11,7 @@ import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayo
 import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 
 import PublicProject from "../../work/PublicProject.jsx";
+import InvitationPage from "../../work/InvitationPage.jsx";
 import WorkPage from "../../work/WorkPage.jsx";
 import Projects from "../../pages/Projects/Projects.jsx";
 import ProjectView from "../../pages/ProjectView/ProjectView.jsx";
@@ -190,6 +191,7 @@ function App() {
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/invite" element={<InvitationPage onAccepted={syncWorkProject} />} />
 
       <Route element={<ProtectedRoute />}>
         <Route

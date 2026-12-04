@@ -277,3 +277,5 @@
 .wm-verification p { overflow-wrap: anywhere; }
 
 .wm .wm-dialog-tabs { flex-wrap: wrap; }
+
+.wm-access-members li > span { overflow-wrap: anywhere; }

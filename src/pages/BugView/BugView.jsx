@@ -5,6 +5,7 @@ import PriorityTag from "../../components/squash/PriorityTag/PriorityTag.jsx";
 import Button from "../../components/common/Button/Button.jsx";
 import Tabs from "../../components/common/Tabs/Tabs.jsx";
 import DefectQuality from "./DefectQuality.jsx";
+import DefectEvidence from "./DefectEvidence.jsx";
 import "./BugView.css";
 
 export default function BugView({ bugs = [], projects = [], updateBug }) {
@@ -61,6 +62,7 @@ export default function BugView({ bugs = [], projects = [], updateBug }) {
             tabs={[
               { id: "details", label: "Details" },
               { id: "activity", label: "Activity" },
+              { id: "evidence", label: "Evidence" },
             ]}
             activeId={activeTab}
             onChange={setActiveTab}
@@ -172,6 +174,7 @@ export default function BugView({ bugs = [], projects = [], updateBug }) {
             </section>
           )}
 
+          {activeTab === "evidence" && <DefectEvidence key={bug._id} bug={bug} project={project} />}
           {activeTab === "activity" && (
             <DefectQuality key={bug._id} bug={bug} updateBug={updateBug} />
           )}

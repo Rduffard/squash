@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth.js";
 import "./Register.css";
 
@@ -8,6 +8,8 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
 function Register() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const invite = /^\/invite#[a-f0-9]{64}$/i.test(location.state?.from || "") ? location.state.from : null;
 
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState("");
@@ -60,7 +62,7 @@ function Register() {
       // 4) store
       login(me, token, Boolean(loginData.user));
 
-      navigate("/dashboard", { replace: true });
+      navigate(invite || "/dashboard", { replace: true });
     } catch (err) {
       console.error(err);
       setError(err.message || "Register failed");
@@ -129,7 +131,7 @@ function Register() {
         </form>
 
         <p className="register__hint">
-          Already have an account? <Link to="/login">Log in</Link>
+          Already have an account? <Link to="/login" state={invite ? { from: invite } : undefined}>Log in</Link>
         </p>
       </div>
     </main>

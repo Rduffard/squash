@@ -658,6 +658,47 @@ try {
   await settings.getByRole("button", { name: "Restore project", exact: true }).click();
   await settings.getByRole("button", { name: "Archive project", exact: true }).waitFor();
 
+  await settings.getByRole("button", { name: "Invitations", exact: true }).click();
+  const joinEmail = "invited-browser@example.com";
+  await settings.getByLabel("Invitee email").fill(joinEmail);
+  await settings.getByLabel("Invitation role").selectOption("worker");
+  await settings.getByRole("button", { name: "Create invitation", exact: true }).click();
+  const inviteLink = await settings.getByLabel("Invitation link").inputValue();
+  assert.match(inviteLink, /\/invite#[a-f0-9]{64}$/);
+  const joining = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await joining.goto(inviteLink);
+  await joining.getByRole("link", { name: "Create an account", exact: true }).click();
+  await joining.getByLabel("Name", { exact: true }).fill("Invited browser member");
+  await joining.getByLabel("Email").fill(joinEmail);
+  await joining.getByLabel("Password").fill(credentials.password);
+  await joining.locator('button[type="submit"]').click();
+  await joining.getByRole("button", { name: "Accept project invitation", exact: true }).click();
+  await joining.waitForURL(policyPath);
+  await joining.getByLabel("Kanban board").waitFor();
+  assert.ok(await joining.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+
+  await joining.goto(origin + "/dashboard/projects");
+  await joining.getByText("Shared", { exact: true }).waitFor();
+
+  const note = await page.request.post(origin + "/squash/comments", { headers: auth, data: {
+    bugId: standaloneBug._id, text: "Evidence migration fixture", attachments: ["https://example.com/evidence.txt"],
+  } });
+  assert.equal(note.status(), 201);
+  await page.goto(origin + "/dashboard/bugs/" + standaloneBug._id);
+  await page.getByRole("button", { name: "Evidence", exact: true }).click();
+  await page.getByRole("link", { name: "Open legacy external evidence" }).waitFor();
+  await page.getByLabel("Upload a protected copy").setInputFiles({
+    name: "migration-fixture.txt", mimeType: "text/plain", buffer: Buffer.from("Evidence fixture content"),
+  });
+  await page.getByRole("button", { name: "Save protected evidence", exact: true }).click();
+  const protectedButton = page.getByRole("button", { name: "Download migration-fixture.txt", exact: true });
+  await protectedButton.waitFor();
+  assert.equal(await page.getByRole("link", { name: "Open legacy external evidence" }).count(), 0);
+  const downloadPromise = page.waitForEvent("download");
+  await protectedButton.click();
+  assert.equal((await downloadPromise).suggestedFilename(), "migration-fixture.txt");
+  await joining.close();
+
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

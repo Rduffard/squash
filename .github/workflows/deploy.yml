@@ -25,7 +25,7 @@ jobs:
       DEPLOY_HOST: ${{ secrets.VM_HOST }}
       DEPLOY_USER: ${{ secrets.VM_USER }}
       DEPLOY_PATH: /var/www/squash
-      SQUASH_BACKEND_REVISION: 33d429fc1eb27833b78b9f14a3ac0354dec6da2b
+      SQUASH_BACKEND_REVISION: 2e76d19edef220940261b91e5865dc99a4875549
 
     steps:
       - name: Checkout repo

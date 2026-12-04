@@ -89,7 +89,7 @@ function Login() {
         </form>
 
         <p className="login__hint">
-          New to Squash? <Link to="/register">Create an account</Link>
+          New to Squash? <Link to="/register" state={location.state}>Create an account</Link>
         </p>
       </div>
     </main>

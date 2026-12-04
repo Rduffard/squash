@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
 import { accessDenied, canRecoverDraft, itemLabel, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
 import { ProjectMembers, ProjectVisibility, ProjectVerificationPolicy, ProjectWorkflowTemplates, ProjectLifecycle } from "./ProjectAccess.jsx";
+import ProjectInvitations from "./ProjectInvitations.jsx";
 import "./work.css";
 
 function Progress({ progress, label = "Work complete" }) {
@@ -179,6 +180,7 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
   const verification = mode === "verification";
   const templates = mode === "templates";
   const lifecycle = mode === "lifecycle";
+  const invitations = mode === "invitations";
   const managed = Boolean(project?.role);
 
   async function submit(event) {
@@ -209,10 +211,13 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
       {policy?.revision > 0 && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={templates}
         onClick={() => { setMode("templates"); setError(""); }}>Workflow templates</button>}
       {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
+      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={invitations}
+        onClick={() => { setMode("invitations"); setError(""); }}>Invitations</button>}
       {managed && <button type="button" aria-pressed={lifecycle} onClick={() => { setMode("lifecycle"); setError(""); }}>Lifecycle</button>}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
-    {lifecycle ? <ProjectLifecycle api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} onRemoved={onRemoved} /> :
+    {invitations ? <ProjectInvitations api={api} project={project} /> :
+      lifecycle ? <ProjectLifecycle api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} onRemoved={onRemoved} /> :
       managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
       templates ? <ProjectWorkflowTemplates api={api} root={root} people={people} /> :
       verification ? <ProjectVerificationPolicy api={api} project={project} onChanged={onChanged} /> :
@@ -545,7 +550,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
         <h2>Work Management</h2>
       </div>
       <div className="wm-actions">
-        {projects?.length > 0 && <Select aria-label="Project" placeholder={project ? undefined : "Select a project"} options={Object.fromEntries(projects.map(item => [item._id, item.name + (item.archivedAt ? " (archived)" : "")]))}
+        {projects?.length > 0 && <Select aria-label="Project" placeholder={project ? undefined : "Select a project"} options={Object.fromEntries(projects.map(item => [item._id, item.name + (item.role !== "owner" ? " (shared)" : "") + (item.archivedAt ? " (archived)" : "")]))}
           value={project?._id || ""} onChange={event => {
             if (!event.target.value) return;
             setProjectId(event.target.value);
