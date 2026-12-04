@@ -56,6 +56,7 @@ function WorkHistory({ detail, people, items }) {
         {" "}{({ created: "created this item", updated: "edited this item",
           commented: "added a comment", attached: "added an attachment",
           revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
+          cloned: "cloned a work item", archived: "archived this item", restored: "restored this item",
           workflow_qa_passed: "recorded a passing QA assignment",
           workflow_applied: "applied a workflow template",
           claimed: "claimed this assignment",
@@ -81,11 +82,15 @@ function WorkHistory({ detail, people, items }) {
   </ol>;
 }
 
-export default function WorkEditor({ selection, model, defects, api, root, recovered, onDraft, onUnavailable, onRecoveryDenied, onClose, onDismiss = onClose, onChanged }) {
+export default function WorkEditor({ selection, model, defects, api, root, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onClose, onDismiss = onClose, onChanged }) {
   const { id } = selection;
+  const baseline = useRef({ draft: draftFor(selection), labels: (selection.labels || []).join(", ") });
   const [draft, setDraft] = useState(() => recovered?.draft || draftFor(selection));
   const [validatingRecovered, setValidatingRecovered] = useState(Boolean(recovered));
   const [detail, setDetail] = useState(null);
+  const [confirmNumber, setConfirmNumber] = useState("");
+  const [copied, setCopied] = useState(false);
+  const cloneOperation = useRef(null);
   const [detailError, setDetailError] = useState("");
   const [detailRequest, setDetailRequest] = useState(0);
   const [section, setSection] = useState(recovered?.section || "details");
@@ -104,10 +109,10 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
 
   useLayoutEffect(() => {
     if (!onDraft || !model.actorId) return;
-    const changed = JSON.stringify(draft) !== JSON.stringify(draftFor(selection)) ||
-      labels !== (selection.labels || []).join(", ") || Boolean(comment);
+    const changed = JSON.stringify(draft) !== JSON.stringify(baseline.current.draft) ||
+      labels !== baseline.current.labels || Boolean(comment);
     onDraft(changed || recovered ? { actorId: model.actorId, id, draft, labels, comment, section } : null);
-  }, [comment, draft, id, labels, model.actorId, onDraft, recovered, section, selection]);
+  }, [comment, draft, id, labels, model.actorId, onDraft, recovered, section]);
 
   async function request(path, options = {}) {
     const { signal } = requests.current;
@@ -174,6 +179,10 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
   const others = model.items.filter(item => item.id !== id);
   const parents = others.filter(item => parentTypes[draft.type].includes(item.type));
   const current = model.items.find(item => item.id === id);
+  const archivedAt = Object.hasOwn(detail || {}, "archivedAt") ? detail.archivedAt : current?.archivedAt;
+  const readOnly = Boolean(projectArchived || archivedAt || (model.role !== "owner" && selection.editable === false));
+  const canContribute = !projectArchived && !archivedAt && model.role !== "viewer";
+  const ticketLink = id && "/dashboard/work/" + root.split("/")[3] + "?item=" + encodeURIComponent(id);
   const graphRevision = model.revision;
   const accessRevision = model.accessRevision;
 
@@ -305,7 +314,50 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
         <button type="button" onClick={() => remember(null)}>Discard pending submission</button>
       </>}
     </div>}
-    {section === "details" && !pending && <form className="wm-form" onSubmit={save}>
+    {section === "details" && id && <div className="wm-form wm-form--single">
+      <div className="wm-actions">
+        <a href={ticketLink}>Work item link</a>
+        <button type="button" disabled={busy} onClick={() => run(async () => {
+          await navigator.clipboard.writeText(new URL(ticketLink, window.location.origin).href);
+          setCopied(true);
+        })}>Copy link</button>
+        {copied && <span role="status">Link copied.</span>}
+      </div>
+      {readOnly && <>
+        <strong>{current?.title || selection.title}</strong>
+        <p>{archivedAt ? "Archived work item" : "Read-only work item"}</p>
+        <p>{current?.description || selection.description}</p>
+      </>}
+      {model.role === "owner" && !projectArchived && detail && <>
+        <div className="wm-actions">
+          <button type="button" disabled={busy} onClick={() => run(async () => {
+            cloneOperation.current ||= crypto.randomUUID();
+            await request(root + "/" + id + "/clone", { method: "POST", body: { operationId: cloneOperation.current } });
+            onChanged();
+            onClose();
+          })}>Clone ticket</button>
+          {!detail.workflow && <button type="button" disabled={busy} onClick={() => run(async () => {
+            const updated = await request(root + "/" + id + "/archive", { method: "PATCH", body: {
+              version: detail.version, archived: !detail.archivedAt,
+            } });
+            setDetail(previous => ({ ...previous, ...updated }));
+            onChanged();
+          })}>{detail.archivedAt ? "Restore ticket" : "Archive ticket"}</button>}
+        </div>
+        {detail.archivedAt && <form className="wm-form wm-form--single" onSubmit={event => {
+          event.preventDefault();
+          run(async () => {
+            await request(root + "/" + id, { method: "DELETE", body: { version: detail.version, confirmNumber: Number(confirmNumber) } });
+            onChanged();
+            onClose();
+          });
+        }}>
+          <label>Type ticket number to confirm permanent deletion<input value={confirmNumber} onChange={event => setConfirmNumber(event.target.value)} /></label>
+          <button type="submit" disabled={busy || confirmNumber !== String(detail.number)}>Permanently delete draft ticket</button>
+        </form>}
+      </>}
+    </div>}
+    {section === "details" && !pending && !readOnly && <form className="wm-form" onSubmit={save}>
       <label className="wm-field-wide">Title
         <input value={draft.title} onChange={event => field("title", event.target.value)}
           autoFocus minLength={2} maxLength={140} required />
@@ -394,7 +446,7 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
       <form onSubmit={postComment}>
         <textarea aria-label="Comment" placeholder="Add a comment…" rows={3} maxLength={4000} required
           value={comment} onChange={event => setComment(event.target.value)} />
-        <button className="wm-primary" disabled={busy || !comment.trim()}>Post comment</button>
+        <button className="wm-primary" disabled={!canContribute || busy || !comment.trim()}>Post comment</button>
       </form>
       <h3>Attachments</h3>
       {detail?.attachments.map(attachment => <div key={attachment.id} className="wm-attachment">
@@ -402,10 +454,10 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
         <small>{Math.ceil(attachment.size / 1024)} KiB</small>
       </div>)}
       <input ref={file} hidden type="file" onChange={attach} />
-      <button type="button" disabled={busy} onClick={() => file.current.click()}>+ Attach file (up to 5 MiB)</button>
+      <button type="button" disabled={!canContribute || busy} onClick={() => file.current.click()}>+ Attach file (up to 5 MiB)</button>
     </div>}
     {section === "verification" && detail && <WorkVerification key={detail.version + "-" + detail.policy?.revision}
-      detail={detail} role={model.role} actorId={model.actorId} root={root} api={api} items={model.items}
+      detail={detail} role={projectArchived || detail.archivedAt ? "viewer" : model.role} actorId={model.actorId} root={root} api={api} items={model.items}
       submit={(action, body, onSuccess) => run(async () => {
         const result = await request(root + "/" + id + "/" + action, { method: "POST", body });
         onSuccess?.(result);

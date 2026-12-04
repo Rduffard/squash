@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
 import { accessDenied, canRecoverDraft, itemLabel, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
-import { ProjectMembers, ProjectVisibility, ProjectVerificationPolicy, ProjectWorkflowTemplates } from "./ProjectAccess.jsx";
+import { ProjectMembers, ProjectVisibility, ProjectVerificationPolicy, ProjectWorkflowTemplates, ProjectLifecycle } from "./ProjectAccess.jsx";
 import "./work.css";
 
 function Progress({ progress, label = "Work complete" }) {
@@ -170,14 +170,15 @@ function sprintProgress(items, id) {
   return { done: assigned.filter(item => item.complete).length, total: assigned.length };
 }
 
-function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, people, policy }) {
+function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, people, policy, onRemoved }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState(project ? "member" : "project");
+  const [mode, setMode] = useState(project ? (project.archivedAt ? "lifecycle" : "member") : "project");
   const member = mode === "member";
   const visibility = mode === "visibility";
   const verification = mode === "verification";
   const templates = mode === "templates";
+  const lifecycle = mode === "lifecycle";
   const managed = Boolean(project?.role);
 
   async function submit(event) {
@@ -201,16 +202,18 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
 
   return <WorkDialog title={project ? "Project settings" : "Create project"} onClose={onClose}>
     {project && <nav className="wm-tabs wm-dialog-tabs" aria-label="Project settings">
-      <button type="button" aria-pressed={member} onClick={() => { setMode("member"); setError(""); }}>Members</button>
-      <button type="button" aria-pressed={mode === "edit"} onClick={() => { setMode("edit"); setError(""); }}>Project details</button>
-      {managed && <button type="button" aria-pressed={verification}
+      <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={member} onClick={() => { setMode("member"); setError(""); }}>Members</button>
+      <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={mode === "edit"} onClick={() => { setMode("edit"); setError(""); }}>Project details</button>
+      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={verification}
         onClick={() => { setMode("verification"); setError(""); }}>Verification</button>}
-      {policy?.revision > 0 && <button type="button" aria-pressed={templates}
+      {policy?.revision > 0 && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={templates}
         onClick={() => { setMode("templates"); setError(""); }}>Workflow templates</button>}
-      {managed && <button type="button" aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
+      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
+      {managed && <button type="button" aria-pressed={lifecycle} onClick={() => { setMode("lifecycle"); setError(""); }}>Lifecycle</button>}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
-    {managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
+    {lifecycle ? <ProjectLifecycle api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} onRemoved={onRemoved} /> :
+      managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
       templates ? <ProjectWorkflowTemplates api={api} root={root} people={people} /> :
       verification ? <ProjectVerificationPolicy api={api} project={project} onChanged={onChanged} /> :
       visibility ? <ProjectVisibility api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} /> :
@@ -244,6 +247,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   const [sprint, setSprint] = useState("");
   const [readiness, setReadiness] = useState("");
   const [itemType, setItemType] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [manualSelection, setManualSelection] = useState(null);
   const [dismissedLink, setDismissedLink] = useState("");
   const linked = linkedItemId && model?.items.find(item => item.id === linkedItemId);
@@ -364,6 +368,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   const items = new Map(model.items.map(item => [item.id, item]));
   const searchText = search.trim().toLowerCase();
   const visible = model.items.filter(item =>
+    (showArchived || !item.archivedAt) &&
     (!searchText || [item.title, item.description, "#" + item.number, ...item.labels].some(text => text.toLowerCase().includes(searchText))) &&
     (!priority || item.priority === priority) &&
     (!assignee || (item.assigneeId || "unassigned") === assignee) &&
@@ -373,8 +378,8 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
     (!itemType || item.type === itemType) &&
     (view === "tree" || itemType || !planningTypes.has(item.type)));
   const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
-  const canCreate = !model.role || ["owner", "worker"].includes(model.role);
-  const offer = !selection && snapshot && canRecoverDraft(model, snapshot) &&
+  const canCreate = !project.archivedAt && (!model.role || ["owner", "worker"].includes(model.role));
+  const offer = !project.archivedAt && !selection && snapshot && canRecoverDraft(model, snapshot) &&
     (!project.role || ["owner", "worker"].includes(project.role));
   async function recover() {
     recoveryRequest.current?.abort();
@@ -408,7 +413,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   function open(item) {
     if (offer) return;
     setRecovered(null);
-    setSelection({ ...item, editable: canCreate });
+    setSelection({ ...item, editable: canCreate && !item.archivedAt });
   }
   const create = canCreate && !offer ? defaults => {
     const type = defaults.type || itemType || "task";
@@ -417,11 +422,13 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   const progress = sprintSelected ? (items.get(sprint)?.revalidationIds ? items.get(sprint).progress : sprintProgress(model.items, sprint)) : model.progress;
 
   return <>
+    {project.archivedAt && <p role="status">Archived project</p>}
     <div className="wm-summary">
       <Progress progress={progress} label={sprintSelected ? "Sprint progress" : "Project progress"} />
       <div className="wm-actions">
         <button type="button" onClick={() => { setError(""); refreshData(); }}>Refresh</button>
         {model.canAddMembers && <button type="button" onClick={() => setProjectSettings(true)}>Project settings</button>}
+        <label className="wm-check"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />Show archived</label>
         {create && <button type="button" className="wm-primary" onClick={() => create({})}>+ New item</button>}
       </div>
     </div>
@@ -455,7 +462,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
     {view === "board" ?
       <Kanban {...{ visible, items, people, change, create }} edit={open} disabled={busy || !canCreate} allowDrop={!busy && canCreate} /> :
       <WorkTree {...{ visible, items, create }} all={model.items} edit={open} />}
-    {selection && <WorkEditor {...{ selection, model, defects, api, root, recovered }}
+    {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, defects, api, root, recovered }} projectArchived={Boolean(project.archivedAt)}
       onDraft={selection.editable ? checkpoint : undefined}
       onUnavailable={closeUnavailable} onChanged={refreshData}
       onRecoveryDenied={fresh => { setModel(fresh); setRecovered(null); setSelection(null); }}
@@ -464,7 +471,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
         setRecovered(null);
         setSelection(null);
       }} />}
-    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} people={model.people} policy={model.policy} onChanged={refreshData}
+    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} people={model.people} policy={model.policy} onChanged={refreshData} onRemoved={closeUnavailable}
       onClose={() => setProjectSettings(false)} />}
   </>;
 }
@@ -474,7 +481,10 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
   const [drafts, setDrafts] = useState({});
   const keepDraft = useCallback((id, value) => {
     setDrafts(previous => {
-      if (value) return { ...previous, [id]: value };
+      if (value) {
+        if (JSON.stringify(previous[id]) === JSON.stringify(value)) return previous;
+        return { ...previous, [id]: value };
+      }
       if (!previous[id]) return previous;
       const next = { ...previous };
       delete next[id];
@@ -535,7 +545,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
         <h2>Work Management</h2>
       </div>
       <div className="wm-actions">
-        {projects?.length > 0 && <Select aria-label="Project" placeholder={project ? undefined : "Select a project"} options={Object.fromEntries(projects.map(item => [item._id, item.name]))}
+        {projects?.length > 0 && <Select aria-label="Project" placeholder={project ? undefined : "Select a project"} options={Object.fromEntries(projects.map(item => [item._id, item.name + (item.archivedAt ? " (archived)" : "")]))}
           value={project?._id || ""} onChange={event => {
             if (!event.target.value) return;
             setProjectId(event.target.value);

@@ -219,3 +219,41 @@ export function ProjectWorkflowTemplates({ api, root, people }) {
     <button type="submit" disabled={busy}>Save workflow template</button>
   </form>;
 }
+
+export function ProjectLifecycle({ api, project, onChanged, onRemoved }) {
+  const [confirmName, setConfirmName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const path = "/squash/projects/" + project._id;
+  async function act(method, endpoint, body) {
+    setBusy(true);
+    setError("");
+    try {
+      const project = await api(path + endpoint, { method, body });
+      if (method === "DELETE") onRemoved();
+      else onChanged(project);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="wm-form wm-form--single">
+    {error && <p className="wm-error" role="alert">{error}</p>}
+    <p>{project.archivedAt
+      ? "Archived project. Members can read work and evidence. Restore the project to resume changes."
+      : "Archiving makes the project read-only and removes its public listing until restored."}</p>
+    <button type="button" disabled={busy}
+      onClick={() => act("PATCH", "/archive", { archived: !project.archivedAt })}>
+      {project.archivedAt ? "Restore project" : "Archive project"}
+    </button>
+    {project.archivedAt && <form className="wm-form wm-form--single" onSubmit={event => {
+      event.preventDefault();
+      act("DELETE", "", { confirmName });
+    }}>
+      <p>Permanent deletion is available for empty private projects without work or member history.</p>
+      <label>Type project name to confirm<input value={confirmName} onChange={event => setConfirmName(event.target.value)} /></label>
+      <button type="submit" disabled={busy || confirmName !== project.name}>Permanently delete empty project</button>
+    </form>}
+  </div>;
+}

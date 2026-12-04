@@ -275,3 +275,5 @@
 .wm-verification fieldset { min-inline-size: 0; display: grid; gap: 8px; border: 1px solid var(--wm-line); border-radius: 8px; }
 .wm-verification legend { max-inline-size: 100%; overflow-wrap: anywhere; }
 .wm-verification p { overflow-wrap: anywhere; }
+
+.wm .wm-dialog-tabs { flex-wrap: wrap; }

@@ -618,6 +618,46 @@ try {
   await mobile.goto(assignmentLink);
   await mobile.getByRole("dialog").getByRole("heading", { name: "Work item #" + eligible[0].number }).waitFor();
 
+  const draftResponse = await page.request.post(policyRoot + "/work", {
+    headers: auth, data: { title: "Disposable lifecycle ticket", description: "Clone fixture" },
+  });
+  assert.equal(draftResponse.status(), 201);
+  const draftItem = await draftResponse.json();
+  const draftLink = policyPath + "?item=" + draftItem.id;
+  await page.goto(draftLink);
+  await settings.getByRole("heading", { name: "Work item #" + draftItem.number }).waitFor();
+  await settings.getByRole("link", { name: "Work item link", exact: true }).waitFor();
+  const cloneResponse = page.waitForResponse(response => response.url() === policyRoot + "/work/" + draftItem.id + "/clone" &&
+    response.request().method() === "POST");
+  await settings.getByRole("button", { name: "Clone ticket", exact: true }).click();
+  const cloned = await cloneResponse;
+  assert.equal(cloned.status(), 201, await cloned.text());
+  assert.equal((await cloned.json()).title, "Copy of " + draftItem.title);
+  await settings.waitFor({ state: "hidden" });
+  const copiedGraph = await (await page.request.get(policyRoot + "/work", { headers: auth })).json();
+  assert.equal(copiedGraph.items.filter(item => item.title === "Copy of " + draftItem.title).length, 1);
+  await page.goto(draftLink);
+  const archivedResponse = page.waitForResponse(response => response.url() === policyRoot + "/work/" + draftItem.id + "/archive" &&
+    response.request().method() === "PATCH");
+  await settings.getByRole("button", { name: "Archive ticket", exact: true }).click();
+  const archivedTicket = await archivedResponse;
+  assert.equal(archivedTicket.status(), 200, await archivedTicket.text());
+  assert.ok((await archivedTicket.json()).archivedAt);
+  await settings.getByText("Archived work item", { exact: true }).waitFor();
+  await settings.getByRole("button", { name: "Restore ticket", exact: true }).click();
+  await settings.getByRole("button", { name: "Archive ticket", exact: true }).click();
+  await settings.getByLabel("Type ticket number to confirm permanent deletion").fill(String(draftItem.number));
+  await settings.getByRole("button", { name: "Permanently delete draft ticket", exact: true }).click();
+  await settings.waitFor({ state: "hidden" });
+  await page.goto(draftLink);
+  await page.getByText("Work item unavailable.", { exact: true }).waitFor();
+  await page.goto(policyPath);
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await settings.getByRole("button", { name: "Lifecycle", exact: true }).click();
+  await settings.getByRole("button", { name: "Archive project", exact: true }).click();
+  await settings.getByRole("button", { name: "Restore project", exact: true }).click();
+  await settings.getByRole("button", { name: "Archive project", exact: true }).waitFor();
+
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();
