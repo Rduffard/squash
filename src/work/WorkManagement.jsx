@@ -1,12 +1,10 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
-import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
-import { accessDenied, bugStatuses, bugsForQA, canEditTicket, canRecoverDraft, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
-import { ProjectMembers, ProjectVisibility, ProjectLifecycle } from "./ProjectAccess.jsx";
-import ProjectDemo from "./ProjectDemo.jsx";
-import ProjectInvitations from "./ProjectInvitations.jsx";
+import WorkEditor, { Select } from "./WorkEditor.jsx";
+import { accessDenied, bugStatuses, bugsForQA, canEditTicket, canRecoverDraft, optionMap, planningTypes, priorities, projectAccessLost, statuses, typeFilterOptions, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import ProjectExplorer from "./ProjectExplorer.jsx";
+import ProjectDialog from "./ProjectDialog.jsx";
 import { labels, workspaceView } from "./workspaceViews.js";
 import { TicketCard, TicketList } from "./WorkTickets.jsx";
 import { ProjectOverview, ProjectHierarchy } from "./ProjectPlanning.jsx";
@@ -144,68 +142,6 @@ function sprintProgress(items, id) {
   return { done: assigned.filter(item => item.complete).length, total: assigned.length };
 }
 
-function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, work, onRemoved }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState(project ? (project.archivedAt ? "lifecycle" : "member") : "project");
-  const member = mode === "member";
-  const visibility = mode === "visibility";
-  const lifecycle = mode === "lifecycle";
-  const invitations = mode === "invitations";
-  const demo = mode === "demo";
-  const managed = Boolean(project?.role);
-
-  async function submit(event) {
-    event.preventDefault();
-    const body = Object.fromEntries(new FormData(event.currentTarget));
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api(member ? root + "/members" : "/squash/projects" + (project && mode === "edit" ? "/" + project._id : ""), {
-        method: mode === "edit" ? "PATCH" : "POST", body,
-      });
-      if (member) onChanged();
-      else onCreated(result);
-      onClose();
-    } catch (failure) {
-      setError(failure.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <WorkDialog title={project ? "Project settings" : "Create project"} onClose={onClose}>
-    {project && <nav className="wm-tabs wm-dialog-tabs" aria-label="Project settings">
-      <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={member} onClick={() => { setMode("member"); setError(""); }}>Members</button>
-      <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={mode === "edit"} onClick={() => { setMode("edit"); setError(""); }}>Project details</button>
-      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
-      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={invitations}
-        onClick={() => { setMode("invitations"); setError(""); }}>Invitations</button>}
-      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={demo}
-        onClick={() => { setMode("demo"); setError(""); }}>Public demo</button>}
-      {managed && <button type="button" aria-pressed={lifecycle} onClick={() => { setMode("lifecycle"); setError(""); }}>Lifecycle</button>}
-    </nav>}
-    {error && <p className="wm-error" role="alert">{error}</p>}
-    {demo ? <ProjectDemo api={api} project={project} items={work} onChanged={result => { onCreated(result); onChanged(); }} /> :
-      invitations ? <ProjectInvitations api={api} project={project} /> :
-      lifecycle ? <ProjectLifecycle api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} onRemoved={onRemoved} /> :
-      managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
-      visibility ? <ProjectVisibility api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} /> :
-    <form key={mode} className="wm-form wm-form--single" onSubmit={submit}>
-      {member ? <label>Crossworld account email<input type="email" name="email" required autoFocus /></label> :
-        <>
-          <label>Name<input name="name" minLength={2} maxLength={80} defaultValue={project?.name} required autoFocus /></label>
-          <label>Description<textarea name="description" rows={3} maxLength={1000} defaultValue={project?.description} /></label>
-          {project && <label>GitHub repository<input name="repoFullName" defaultValue={project.repoFullName || ""} placeholder="owner/repository" /></label>}
-        </>}
-      <footer className="wm-actions">
-        <button type="button" onClick={onClose}>Cancel</button>
-        <button className="wm-primary" disabled={busy}>{member ? "Add member" : mode === "edit" ? "Save project" : "Create project"}</button>
-      </footer>
-    </form>}
-  </WorkDialog>;
-}
-
 function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCreated, snapshot, keepDraft, onUnavailable, linkedItemId, projectSettings, closeSettings }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
@@ -320,7 +256,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     (!sprint || (item.sprintIds || (item.sprintId ? [item.sprintId] : [])).includes(sprint) ||
       (sprint === "unscheduled" && !(item.sprintIds?.length || item.sprintId)) || item.id === sprint) &&
     (!readiness || (readiness === "ready" ? item.readyToStart : item.waitingOn.length > 0 || item.status === "blocked" || item.revalidationIds?.length > 0)) &&
-    (!itemType || item.type === itemType) &&
+    (!itemType || item.type === itemType || itemType === "task" && item.type === "story") &&
     (!work || itemType || !planningTypes.has(item.type)));
   const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
   const canCreate = !project.archivedAt && (!model.role || ["owner", "worker", "qa"].includes(model.role));
@@ -434,7 +370,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
           aria-label="Filter by sprint" value={sprint} onChange={event => setSprint(event.target.value)} />
         <Select placeholder="All readiness" options={{ ready: "Ready to start", waiting: "Blocked or waiting" }}
           aria-label="Filter by readiness" value={readiness} onChange={event => setReadiness(event.target.value)} />
-        <Select placeholder={work ? "Delivery work" : "All types"} options={types} aria-label="Filter by type"
+        <Select placeholder={work ? "Delivery work" : "All types"} options={typeFilterOptions} aria-label="Filter by type"
           value={itemType} onChange={event => setItemType(event.target.value)} />
         <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />Archived</label>
         {filtered && <button className="wm-clear" type="button" onClick={resetFilters}>Clear filters</button>}
@@ -479,8 +415,10 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   </>;
 }
 
-export default function WorkManagement({ api, initialProjectId = "", linkedItemId, linkedProject, projectsLink, onProjectsChanged, onSignOut, initialView, onViewChange, applicationLinks, draftState }) {
-  const [projects, setProjects] = useState(null);
+export default function WorkManagement({ api, initialProjectId = "", linkedItemId, linkedProject, projectsLink, onProjectsChanged, onSignOut, initialView, onViewChange, applicationLinks, accountControls, draftState, projectCatalog }) {
+  const [localProjects, setLocalProjects] = useState(null);
+  const projects = projectCatalog ? projectCatalog.projects : localProjects;
+  const removeProject = projectCatalog?.removeProject;
   const localDraftState = useState({});
   const [drafts, setDrafts] = draftState || localDraftState;
   const [request, setRequest] = useState(0);
@@ -499,9 +437,12 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
   }, [setDrafts]);
   const onUnavailable = useCallback(id => {
     setSettingsId("");
-    setProjects(previous => previous && previous.filter(project => project._id !== id));
-    setRequest(value => value + 1);
-  }, []);
+    if (removeProject) removeProject(id);
+    else {
+      setLocalProjects(previous => previous && previous.filter(project => project._id !== id));
+      setRequest(value => value + 1);
+    }
+  }, [removeProject]);
   const [selectedId, setProjectId] = useState(initialProjectId);
   const projectId = linkedProject ? initialProjectId : selectedId;
   const [localView, setLocalView] = useState(() => workspaceView(initialView));
@@ -527,34 +468,36 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
     }
   }
 
-  const [error, setError] = useState("");
+  const [localError, setLocalError] = useState("");
+  const error = projectCatalog ? projectCatalog.error : localError;
   const [addingProject, setAddingProject] = useState(false);
   const loadProjects = useCallback(async signal => {
     try {
       const data = await api("/squash/projects", { signal });
       if (signal.aborted) return;
-      setProjects(data);
-      setError("");
+      setLocalProjects(data);
+      setLocalError("");
     } catch (failure) {
-      if (!signal.aborted) setError(failure.message);
+      if (!signal.aborted) setLocalError(failure.message);
     }
   }, [api]);
-  useVisibleRefresh(loadProjects, 15000, true, request);
+  useVisibleRefresh(loadProjects, 15000, !projectCatalog, request);
 
   const hasUnavailableDraft = projects && Object.keys(drafts).some(id => !projects.some(item => item._id === id));
   const project = projectId ? projects?.find(item => item._id === projectId) : projects?.[0];
   function onCreated(created) {
     setProjectId(created._id);
-    setProjects(previous => previous.some(item => item._id === created._id)
+    if (!projectCatalog) setLocalProjects(previous => previous.some(item => item._id === created._id)
       ? previous.map(item => item._id === created._id ? created : item)
       : [...previous, created]);
     if (project?._id !== created._id) linkedProject?.(created._id);
     onProjectsChanged?.(created);
-    setRequest(value => value + 1);
+    if (!projectCatalog) setRequest(value => value + 1);
   }
 
   return <WorkspaceLayout
-    applicationLinks={applicationLinks || (onSignOut && (() => <div className="sq-app-nav">
+    applicationLinks={applicationLinks}
+    accountControls={accountControls || (onSignOut && (() => <div className="sq-account">
       <button className="sq-nav-link" type="button" onClick={onSignOut}>Disconnect Squash</button>
     </div>))}
     projectTools={closeNavigation => <div className="sq-project-tools">
@@ -576,7 +519,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
     navigation={closeNavigation => project && <ProjectExplorer {...{ view, setView }}
       canManage={!project.role || project.role === "owner"} openSettings={() => setSettingsId(project._id)} onNavigate={closeNavigation} />}>
     <section className="wm wm--workspace" aria-label="Project work">
-      {error && <p className="wm-error" role="alert">{error} <button type="button" onClick={() => setRequest(value => value + 1)}>Retry</button></p>}
+      {error && <p className="wm-error" role="alert">{error} <button type="button" onClick={() => projectCatalog ? projectCatalog.invalidate() : setRequest(value => value + 1)}>Retry</button></p>}
       {hasUnavailableDraft && <p className="wm-empty" role="status">Access changed. Unsaved work is retained in this tab.</p>}
       {!projects && !error && <p className="wm-empty" role="status">Loading projects…</p>}
       {projects && !project && (projectId

@@ -1,6 +1,6 @@
 .project-card {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 68px 120px auto;
+  grid-template-columns: auto minmax(0, 1fr) 68px auto;
   align-items: center;
   gap: 12px;
   padding: 14px;
@@ -21,13 +21,12 @@
 .project-card__identity { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
 .project-card__identity strong { font-size: .96rem; }
 .project-card__description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.project-card__description, .project-card__status, .project-card__count, .project-card__arrow { color: var(--color-text-muted); font-size: .79rem; }
+.project-card__description, .project-card__status, .project-card__arrow { color: var(--color-text-muted); font-size: .79rem; }
 .project-card:hover .project-card__arrow { color: light-dark(#a4431b, #ffad70); }
 
 @media (max-width: 560px) {
   .project-card { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 5px 9px; }
   .project-card__identity { grid-column: 2 / -1; }
   .project-card__status { grid-column: 2; }
-  .project-card__count { grid-column: 2; }
   .project-card__arrow { grid-column: 3; grid-row: 2; }
 }

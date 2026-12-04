@@ -12,3 +12,12 @@
 .projects-page__list { list-style: none; min-width: 0; padding: 0; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
 .projects-page__item + .projects-page__item { border-top: 1px solid var(--color-border); }
 .projects-page__error { color: light-dark(#a32539, #ff9da8); }
+
+.projects-page__create {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; min-height: 37px; border: 0; border-radius: 8px;
+  background: light-dark(#a4431b, #ffad70); color: light-dark(#fff8f1, #241609); font: inherit; font-size: .84rem; font-weight: 700; cursor: pointer;
+}
+.projects-page__create:hover { filter: brightness(1.08); }
+.projects-page__search { display: flex; align-items: center; gap: 8px; width: min(100%, 340px); margin-bottom: 12px; padding: 0 10px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card-bg); color: var(--color-text-muted); }
+.projects-page__search input { min-width: 0; width: 100%; min-height: 37px; border: 0; border-radius: 4px; background: transparent; color: var(--color-text); font: inherit; font-size: .84rem; }
+.projects-page__dialog { padding: 0; }

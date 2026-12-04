@@ -51,10 +51,3 @@ async function request(path, { method = "GET", body } = {}) {
 export function getUserSettings() {
   return request("/auth/users/me/settings");
 }
-
-export function updateUserSettings(settings) {
-  return request("/auth/users/me/settings", {
-    method: "PATCH",
-    body: settings,
-  });
-}

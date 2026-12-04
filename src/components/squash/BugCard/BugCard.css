@@ -1,8 +1,0 @@
-.bug-card { display: grid; gap: 5px; min-width: 0; padding: 11px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-bg); color: var(--color-text); }
-.bug-card:hover { background: var(--color-bg-light); color: var(--color-text); }
-.bug-card__top-row, .bug-card__meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 7px 12px; }
-.bug-card__id-title { min-width: 0; overflow-wrap: anywhere; }
-.bug-card__title { font-size: .9rem; font-weight: 650; }
-.bug-card__badges { display: flex; flex-wrap: wrap; gap: 5px; }
-.bug-card__meta { color: var(--color-text-muted); font-size: .76rem; overflow-wrap: anywhere; }
-.bug-card__updated { font-variant-numeric: tabular-nums; }

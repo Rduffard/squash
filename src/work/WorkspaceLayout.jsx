@@ -10,7 +10,7 @@ function clampWidth(width) {
   return Math.max(widthLimits.min, Math.min(widthLimits.max, width));
 }
 
-export default function WorkspaceLayout({ children, projectTools, navigation, applicationLinks }) {
+export default function WorkspaceLayout({ children, projectTools, navigation, applicationLinks, accountControls }) {
   const [width, setWidth] = useWorkspacePreference("width", 234);
   const [collapsed, setCollapsed] = useWorkspacePreference("collapsed", false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -25,7 +25,6 @@ export default function WorkspaceLayout({ children, projectTools, navigation, ap
 
   function closeMobile() {
     setMobileOpen(false);
-
   }
 
   function toggleDesktop() {
@@ -70,9 +69,10 @@ export default function WorkspaceLayout({ children, projectTools, navigation, ap
           onClick={closeMobile}><X size={20} /></button>
       </header>
       <div className="sq-explorer-body">
+        {applicationLinks?.(() => { if (mobileOpen) closeMobile(); })}
         {projectTools?.(() => { if (mobileOpen) closeMobile(); })}
         {navigation?.(() => { if (mobileOpen) closeMobile(); })}
-        {applicationLinks?.(() => { if (mobileOpen) closeMobile(); })}
+        {accountControls?.(() => { if (mobileOpen) closeMobile(); })}
       </div>
       <button type="button" className="sq-resize" aria-label="Resize sidebar" aria-describedby={sidebarId + "-size"}
         onPointerDown={event => {

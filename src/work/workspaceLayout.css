@@ -75,8 +75,10 @@
 }
 .sq-nav-link[aria-current=page] svg { color: var(--sq-orange); }
 .sq-project-nav-end { border-top: 1px solid var(--sq-rail-line); margin-top: 8px; padding-top: 8px; }
-.sq-app-nav { margin-top: auto; padding-top: 18px; }
-.sq-account { display: flex; align-items: center; border-top: 1px solid var(--sq-rail-line); margin-top: 10px; padding-top: 8px; }
+.sq-app-nav { margin-bottom: 14px; }
+.sq-workspace-return { margin-bottom: 13px; padding-bottom: 10px; border-bottom: 1px solid var(--sq-rail-line); }
+.sq-project-nav { margin-bottom: 14px; }
+.sq-account { display: flex; align-items: center; border-top: 1px solid var(--sq-rail-line); margin-top: auto; padding-top: 8px; }
 .sq-account .sq-account-name { min-width: 0; }
 .sq-account-name span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sq-resize { touch-action: none; position: absolute; z-index: 4; cursor: col-resize !important; width: 7px; right: -4px; top: 0; height: 100%; border: 0; background: transparent; }

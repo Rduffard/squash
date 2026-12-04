@@ -1,17 +1,12 @@
-import { useMemo } from "react";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
-import { useAuth } from "../hooks/useAuth.js";
-import DashboardNavigation from "../pages/Dashboard/DashboardLayout/DashboardNavigation.jsx";
-import { workApi } from "./api.js";
+import DashboardNavigation, { AccountControls } from "../pages/Dashboard/DashboardLayout/DashboardNavigation.jsx";
 import WorkManagement from "./WorkManagement.jsx";
 
-export default function WorkPage({ onProjectsChanged }) {
-  const { accountId, getToken } = useAuth();
+export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
   const { projectId } = useParams();
   const draftState = useOutletContext();
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const api = useMemo(() => workApi(import.meta.env.VITE_API_BASE_URL || "http://localhost:3001", getToken), [getToken]);
 
   function changeView(view, replace) {
     setSearch(previous => {
@@ -29,9 +24,10 @@ export default function WorkPage({ onProjectsChanged }) {
     window.scrollTo(0, 0);
   }
 
-  return <WorkManagement key={accountId} api={api} initialProjectId={projectId} initialView={search.get("view")}
+  return <WorkManagement api={api} projectCatalog={projectCatalog} initialProjectId={projectId} initialView={search.get("view")}
     draftState={draftState} linkedItemId={search.get("item") || ""} onProjectsChanged={onProjectsChanged}
-    applicationLinks={onNavigate => <DashboardNavigation contextual onNavigate={onNavigate} />}
+    applicationLinks={onNavigate => <DashboardNavigation project onNavigate={onNavigate} />}
+    accountControls={onNavigate => <AccountControls onNavigate={onNavigate} />}
     projectsLink={<Link to="/dashboard/projects">Back to Projects</Link>}
     linkedProject={changeProject} onViewChange={changeView} />;
 }

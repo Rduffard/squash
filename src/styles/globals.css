@@ -41,30 +41,3 @@ a:hover {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-
-/* ===== Utility Classes ===== */
-.container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 24px;
-}
-
-.flex {
-  display: flex;
-}
-.flex-center {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
-.text-center {
-  text-align: center;
-}
-
-.card {
-  background: var(--color-card-bg);
-  padding: 20px;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-soft);
-}
