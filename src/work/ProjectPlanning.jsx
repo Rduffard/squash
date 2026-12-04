@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
 import { getRepo, getRepoIssues } from "../utils/githubApi.js";
 import { TicketType } from "./WorkTickets.jsx";

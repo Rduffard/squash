@@ -1,4 +1,4 @@
-import { createElement, useId } from "react";
+import React, { createElement, useId } from "react";
 import { ChevronDown, ChevronRight, Folder, Settings2, ChartNoAxesColumnIncreasing } from "lucide-react";
 import { explorerGroups } from "./workspaceViews.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";

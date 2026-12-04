@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select } from "./WorkEditor.jsx";
 import { accessDenied, bugStatuses, bugsForQA, canEditTicket, canRecoverDraft, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 
 export default function ProjectDemo({ api, project, items, onChanged }) {
   const [selection, setSelection] = useState(() => new Set(project.demoItemIds || []));

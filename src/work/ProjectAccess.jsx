@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Select } from "./WorkEditor.jsx";
 
 const roles = { worker: "Worker", qa: "QA reviewer", viewer: "Viewer" };

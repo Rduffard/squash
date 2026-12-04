@@ -1,3 +1,4 @@
+import React from "react";
 import { ArrowDown, ArrowUp, Bug, CheckSquare2, ChevronsUp, CircleDot, Equal, GitBranch, Layers, MoreHorizontal, Package, Flag } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import { bugStatuses, priorities, statuses, types } from "./workModel.js";
