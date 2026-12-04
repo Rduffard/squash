@@ -137,11 +137,6 @@ function Kanban({ visible, items, people, edit, change, create, canEdit, canAssi
   </>;
 }
 
-function sprintProgress(items, id) {
-  const assigned = items.filter(item => item.sprintId === id);
-  return { done: assigned.filter(item => item.complete).length, total: assigned.length };
-}
-
 function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCreated, snapshot, keepDraft, onUnavailable, linkedItemId, projectSettings, closeSettings }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
@@ -155,7 +150,6 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   const filtersId = useId();
   const [priority, setPriority] = useState("");
   const [assignee, setAssignee] = useState("");
-  const [sprint, setSprint] = useState("");
   const [readiness, setReadiness] = useState("");
   const [itemType, setItemType] = useState("");
   const [showArchived, setShowArchived] = useState(false);
@@ -253,12 +247,9 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     (!searchText || [item.title, item.description, "#" + item.number, ...item.labels].some(text => text.toLowerCase().includes(searchText))) &&
     (!priority || item.priority === priority) &&
     (!assignee || (item.assigneeId || "unassigned") === assignee) &&
-    (!sprint || (item.sprintIds || (item.sprintId ? [item.sprintId] : [])).includes(sprint) ||
-      (sprint === "unscheduled" && !(item.sprintIds?.length || item.sprintId)) || item.id === sprint) &&
     (!readiness || (readiness === "ready" ? item.readyToStart : item.waitingOn.length > 0 || item.status === "blocked" || item.revalidationIds?.length > 0)) &&
     (!itemType || item.type === itemType) &&
     (!work || itemType || !planningTypes.has(item.type)));
-  const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
   const canCreate = !project.archivedAt && (!model.role || ["owner", "worker", "qa"].includes(model.role));
   const offer = !project.archivedAt && !selection && snapshot && canRecoverDraft(model, snapshot) &&
     (!project.role || ["owner", "worker", "qa"].includes(project.role));
@@ -302,14 +293,13 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
 
   const create = canCreate && !offer && (model.role !== "qa" || qa || view === "bugs") ? defaults => {
     const type = defaults.type || (["bugs", "qa-bugs"].includes(view) ? "bug" : view === "releases" ? "release" : itemType || "task");
-    open({ discipline: qa ? "qa" : "engineering", sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults,
+    open({ discipline: qa ? "qa" : "engineering", ...defaults,
       type, ...(type === "bug" && { status: "backlog" }) });
   } : null;
-  const progress = sprintSelected ? (items.get(sprint)?.revalidationIds ? items.get(sprint).progress : sprintProgress(model.items, sprint)) : model.progress;
 
   const overview = view === "overview";
   const reports = view === "reports";
-  const filterCount = [view === "bugs" && bugStatus, priority, assignee, sprint, readiness, itemType, showArchived].filter(Boolean).length;
+  const filterCount = [view === "bugs" && bugStatus, priority, assignee, readiness, itemType, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
   function resetFilters() {
@@ -317,7 +307,6 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     setBugStatus("");
     setPriority("");
     setAssignee("");
-    setSprint("");
     setReadiness("");
     setItemType("");
     setShowArchived(false);
@@ -346,7 +335,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
         </div>}
         {list && <span className="wm-result-count" role="status">{visible.length} {visible.length === 1 ? "ticket" : "tickets"}</span>}
       </div>
-      <Progress progress={progress} label={sprintSelected ? "Sprint progress" : "Project progress"} />
+      <Progress progress={model.progress} label="Project progress" />
     </div>}
     {offer && <div className="wm-actions wm-retained" role="group" aria-label="Retained draft">
       <p>Unsaved work is available. Recover it to continue editing or discard it.</p>
@@ -366,8 +355,6 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
           onChange={event => setPriority(event.target.value)} />
         <Select placeholder="All assignees" options={{ unassigned: "Unassigned", ...people }} aria-label="Filter by assignee"
           value={assignee} onChange={event => setAssignee(event.target.value)} />
-        <Select placeholder="All sprints" options={{ unscheduled: "No sprint", ...optionMap(model.items.filter(item => item.type === "sprint")) }}
-          aria-label="Filter by sprint" value={sprint} onChange={event => setSprint(event.target.value)} />
         <Select placeholder="All readiness" options={{ ready: "Ready to start", waiting: "Blocked or waiting" }}
           aria-label="Filter by readiness" value={readiness} onChange={event => setReadiness(event.target.value)} />
         <Select placeholder={work ? "Delivery work" : "All types"} options={types} aria-label="Filter by type"

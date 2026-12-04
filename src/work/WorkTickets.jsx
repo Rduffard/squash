@@ -1,10 +1,10 @@
-import { ArrowDown, ArrowUp, Bug, CheckSquare2, ChevronsUp, CircleDot, Equal, GitBranch, Layers, MoreHorizontal, Package, Flag, Timer } from "lucide-react";
+import { ArrowDown, ArrowUp, Bug, CheckSquare2, ChevronsUp, CircleDot, Equal, GitBranch, Layers, MoreHorizontal, Package, Flag } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import { bugStatuses, priorities, statuses, types } from "./workModel.js";
 
 const typeIcons = {
   bug: Bug, task: CheckSquare2, subtask: GitBranch, objective: Layers,
-  release: Package, milestone: Flag, sprint: Timer,
+  release: Package, milestone: Flag,
 };
 
 const priorityIcons = { critical: ChevronsUp, high: ArrowUp, medium: Equal, low: ArrowDown };

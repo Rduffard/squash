@@ -23,15 +23,15 @@ export function ticketStatuses(type, status, role) {
 }
 export const types = {
   milestone: "Milestone", release: "Release", objective: "Objective",
-  task: "Task", subtask: "Subtask", bug: "Bug", sprint: "Sprint",
+  task: "Task", subtask: "Subtask", bug: "Bug",
 };
 export const priorities = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 export const parentTypes = {
   milestone: [], release: ["milestone"], objective: ["milestone", "release"],
   task: ["milestone", "release", "objective", "task"], bug: ["milestone", "release", "objective", "task"],
-  subtask: ["task", "bug"], sprint: [],
+  subtask: ["task", "bug"],
 };
-export const planningTypes = new Set(["sprint", "release", "milestone", "objective"]);
+export const planningTypes = new Set(["release", "milestone", "objective"]);
 export const itemLabel = item => "#" + item.number + " " + item.title;
 
 export function draftFor({ id, version, ...item } = {}) {
@@ -39,7 +39,7 @@ export function draftFor({ id, version, ...item } = {}) {
     ...(id ? { version } : {}),
     title: item.title || "", description: item.description || "",
     type: item.type || "task", status: item.status || "backlog", priority: item.priority || "medium",
-    parentId: item.parentId || null, sprintId: item.sprintId || null,
+    parentId: item.parentId || null,
     assigneeId: item.assigneeId || null, discipline: item.discipline || "engineering",
     ...(item.type === "bug" && {
       reproduction: item.reproduction || "", expected: item.expected || "", actual: item.actual || "",

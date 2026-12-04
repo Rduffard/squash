@@ -145,7 +145,7 @@
   font-weight: 650;
 }
 .wm-type[data-type=bug] { background: color-mix(in srgb, var(--wm-error) 20%, transparent); }
-.wm-type[data-type=sprint], .wm-type[data-type=release] { background: color-mix(in srgb, var(--wm-good) 20%, transparent); }
+.wm-type[data-type=release] { background: color-mix(in srgb, var(--wm-good) 20%, transparent); }
 
 .wm-waiting, .wm-ready { display: inline-flex; align-items: baseline; gap: 5px; color: var(--wm-warning); font-size: .7rem; font-weight: 650; }
 .wm-ready { color: var(--wm-good); }

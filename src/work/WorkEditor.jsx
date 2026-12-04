@@ -57,7 +57,7 @@ function WorkHistory({ detail, people, items }) {
   }
   const fields = {
     title: "Title", description: "Description", type: "Type", status: "Status",
-    priority: "Priority", assigneeId: "Assignee", parentId: "Parent", sprintId: "Sprint",
+    priority: "Priority", assigneeId: "Assignee", parentId: "Parent",
     qaBugId: "QA defect", prerequisiteIds: "Prerequisites", labels: "Labels", criteria: "Acceptance criteria",
     estimate: "Estimate", startDate: "Start date", dueDate: "Due date",
   };
@@ -427,7 +427,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
           <Select aria-label="Type" options={types} disabled={Boolean(id && (bug || qaBug))} value={draft.type} onChange={event => {
             const type = event.target.value;
             setDraft(previous => ({
-              ...previous, type, status: type === "bug" ? "backlog" : previous.status, sprintId: type === "sprint" ? null : previous.sprintId,
+              ...previous, type, status: type === "bug" ? "backlog" : previous.status,
               parentId: parentTypes[type].includes(others.find(item => item.id === previous.parentId)?.type)
                 ? previous.parentId : null,
             }));
@@ -438,10 +438,6 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
         {parentTypes[draft.type].length > 0 && <label>Parent
           <Select aria-label="Parent" placeholder="No parent" options={optionMap(parents)} required={draft.type === "subtask"}
             value={draft.parentId || ""} onChange={event => field("parentId", event.target.value || null)} />
-        </label>}
-        {draft.type !== "sprint" && <label>Sprint
-          <Select placeholder="No sprint" options={optionMap(others.filter(item => item.type === "sprint"))}
-            value={draft.sprintId || ""} onChange={event => field("sprintId", event.target.value || null)} />
         </label>}
         {bug && <>
           {current?.status === "in_progress" && draft.status === "review" && <>

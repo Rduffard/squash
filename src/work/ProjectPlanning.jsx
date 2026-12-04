@@ -311,11 +311,6 @@ function PlanningTree({ variant, visible, all, items, edit, create }) {
         const open = !collapsed.has(item.id);
         const Caret = open ? ChevronDown : ChevronRight;
         const blockedCount = blocked?.get(item.id) || 0;
-        let progress = item.progress;
-        if (item.type === "sprint" && !item.revalidationIds) {
-          const assigned = all.filter(entry => entry.sprintId === item.id);
-          progress = { done: assigned.filter(entry => entry.complete).length, total: assigned.length };
-        }
         return <li key={item.id}>
           <div className="wm-plan-row" data-type={item.type}>
             {children ? <button type="button" className="wm-plan-icon" aria-label={(open ? "Collapse " : "Expand ") + item.title}
@@ -334,8 +329,8 @@ function PlanningTree({ variant, visible, all, items, edit, create }) {
               </div>
             </div>
             <HierarchyState {...{ item, items }} />
-            {(releases || children || planningTypes.has(item.type) || progress.total > 1) &&
-              <Progress value={progress} label={item.title + " progress"} />}
+            {(releases || children || planningTypes.has(item.type) || item.progress.total > 1) &&
+              <Progress value={item.progress} label={item.title + " progress"} />}
             <AddChild {...{ item, create }} />
           </div>
           {children && open && branch(item.id)}
