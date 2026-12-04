@@ -45,55 +45,6 @@ async function request(path, { method = "GET", body } = {}) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                   PROJECTS                                 */
-/* -------------------------------------------------------------------------- */
-
-/**
- * GET /squash/projects
- * Returns projects current user can access
- */
-export function getProjects() {
-  return request("/squash/projects");
-}
-
-/**
- * GET /squash/projects/:projectId
- */
-export function getProjectById(projectId) {
-  return request(`/squash/projects/${encodeURIComponent(projectId)}`);
-}
-
-/**
- * POST /squash/projects
- */
-export function createProject(payload) {
-  return request("/squash/projects", {
-    method: "POST",
-    body: payload,
-  });
-}
-
-/**
- * PATCH /squash/projects/:projectId
- * (Use PATCH to support partial updates)
- */
-export function updateProject(projectId, payload) {
-  return request(`/squash/projects/${encodeURIComponent(projectId)}`, {
-    method: "PATCH",
-    body: payload,
-  });
-}
-
-/**
- * DELETE /squash/projects/:projectId
- */
-export function deleteProject(projectId) {
-  return request(`/squash/projects/${encodeURIComponent(projectId)}`, {
-    method: "DELETE",
-  });
-}
-
-/* -------------------------------------------------------------------------- */
 /*                              SHARED SETTINGS                               */
 /* -------------------------------------------------------------------------- */
 
