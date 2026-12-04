@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
 import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
+import "./ticketEditor.css";
 
 export function Select({ options, placeholder, ...props }) {
   return <select {...props}>
@@ -8,7 +10,7 @@ export function Select({ options, placeholder, ...props }) {
   </select>;
 }
 
-export function WorkDialog({ title, onClose, children, wide = false }) {
+export function WorkDialog({ title, subtitle, onClose, children, wide = false, drawer = false, busy = false }) {
   const ref = useRef(null);
   const heading = React.useId();
   useEffect(() => {
@@ -20,19 +22,30 @@ export function WorkDialog({ title, onClose, children, wide = false }) {
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
   }, []);
-  return <dialog className={"wm-dialog" + (wide ? " wm-dialog--wide" : "")} ref={ref}
+  return <dialog className={"wm-dialog" + (wide ? " wm-dialog--wide" : "") + (drawer ? " wm-ticket-drawer" : "")} ref={ref}
     aria-labelledby={heading} onCancel={event => { event.preventDefault(); onClose(); }}>
     <header>
-      <h2 id={heading}>{title}</h2>
-      <button type="button" onClick={onClose} aria-label="Close dialog">×</button>
+      <div><h2 id={heading}>{title}</h2>{subtitle && <p className="wm-ticket-heading">{subtitle}</p>}</div>
+      <button type="button" onClick={onClose} aria-label="Close dialog" disabled={busy}>
+        <X size={18} aria-hidden="true" />
+      </button>
     </header>
     {children}
   </dialog>;
 }
 
+function DetailsGroup({ title, count, open, children }) {
+  return <details className="wm-ticket-group wm-field-wide" open={open}>
+    <summary><ChevronDown size={16} aria-hidden="true" />{title}{count != null && <small>{count}</small>}</summary>
+    <div className="wm-ticket-group-body">{children}</div>
+  </details>;
+}
+
 function formatDate(value) {
   return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
+
+const emptyVerification = { testedRevision: "", outcome: "pass", evidence: "" };
 
 function WorkHistory({ detail, people, items }) {
   const titles = { ...statuses, ...(detail.type === "bug" && bugStatuses), ...types, ...priorities };
@@ -84,7 +97,7 @@ function WorkHistory({ detail, people, items }) {
   </ol>;
 }
 
-export default function WorkEditor({ selection, model, api, root, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onClose, onDismiss = onClose, onChanged }) {
+export default function WorkEditor({ selection, model, api, root, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onOpenRelated, onClose, onDismiss = onClose, onChanged }) {
   const { id } = selection;
   const baseline = useRef({ draft: draftFor(selection), labels: (selection.labels || []).join(", ") });
   const [draft, setDraft] = useState(() => recovered?.draft || draftFor(selection));
@@ -99,11 +112,20 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
   const [section, setSection] = useState(recovered?.section || "details");
   const [labels, setLabels] = useState(() => recovered?.labels ?? (selection.labels || []).join(", "));
   const [comment, setComment] = useState(recovered?.comment || "");
+  const [verification, setVerification] = useState(recovered?.verification || emptyVerification);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const formId = React.useId();
   const file = useRef(null);
+  const body = useRef(null);
   const saving = useRef(false);
   const requests = useRef(null);
+  const editedDetails = JSON.stringify(draft) !== JSON.stringify(baseline.current.draft) ||
+    labels !== baseline.current.labels;
+  const editedActivity = Boolean(comment || verification.testedRevision || verification.evidence) ||
+    verification.outcome !== emptyVerification.outcome;
+  const dirty = editedDetails || editedActivity;
+  const retainedDraft = dirty || validatingRecovered;
   useLayoutEffect(() => {
     const controller = new AbortController();
     requests.current = controller;
@@ -112,10 +134,8 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
 
   useLayoutEffect(() => {
     if (!onDraft || !model.actorId) return;
-    const changed = JSON.stringify(draft) !== JSON.stringify(baseline.current.draft) ||
-      labels !== baseline.current.labels || Boolean(comment);
-    onDraft(changed || recovered ? { actorId: model.actorId, id, draft, labels, comment, section } : null);
-  }, [comment, draft, id, labels, model.actorId, onDraft, recovered, section]);
+    onDraft(retainedDraft ? { actorId: model.actorId, id, draft, labels, comment, section, verification } : null, id || "new");
+  }, [comment, draft, id, labels, model.actorId, onDraft, retainedDraft, section, verification]);
 
   async function request(path, options = {}) {
     const { signal } = requests.current;
@@ -183,8 +203,10 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
   const parents = others.filter(item => !item.archivedAt && parentTypes[draft.type].includes(item.type));
   const current = model.items.find(item => item.id === id);
   const archivedAt = Object.hasOwn(detail || {}, "archivedAt") ? detail.archivedAt : current?.archivedAt;
-  const readOnly = Boolean(projectArchived || archivedAt || (model.role !== "owner" && selection.editable === false));
+  const readOnly = Boolean(projectArchived || archivedAt || selection.editable === false);
   const bug = draft.type === "bug";
+  const linkedBugs = id ? others.filter(item => item.testingTaskId === id) : [];
+  const dependents = id ? others.filter(item => item.prerequisiteIds.includes(id)) : [];
   const qaBug = bug && id && model.role === "qa";
   const implementation = detail?.activity.findLast(entry => entry.type === "implementation_recorded");
   const canVerify = detail && !projectArchived && !archivedAt && ["owner", "qa"].includes(model.role) &&
@@ -214,6 +236,36 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
     setDraft(previous => ({ ...previous, [key]: value }));
   }
 
+  function relatedLink(item) {
+    return <a href={ticketLink.split("?")[0] + "?item=" + encodeURIComponent(item.id)}
+      target={onOpenRelated ? undefined : "_blank"} rel="noopener"
+      onClick={event => {
+        if (!onOpenRelated || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        openRelated(() => onOpenRelated(item));
+      }}>{itemLabel(item)}</a>;
+  }
+
+  function openRelated(open) {
+    if (saving.current) return;
+    if (retainedDraft) {
+      setError("Save or discard your changes before opening another ticket.");
+      body.current.scrollTop = 0;
+      return;
+    }
+    open();
+  }
+
+  function dismiss() {
+    if (saving.current) return;
+    if (dirty && !onDraft) {
+      setError("Submit or discard your unsaved changes before closing this ticket.");
+      body.current.scrollTop = 0;
+      return;
+    }
+    onDismiss();
+  }
+
   async function run(operation) {
     if (saving.current) return;
     saving.current = true;
@@ -225,6 +277,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
       if (projectAccessLost(failure)) onUnavailable();
       else if (failure.status === 404 || failure.status === 403) onChanged();
       setError(failure.message);
+      if (body.current) body.current.scrollTop = 0;
     } finally {
       saving.current = false;
       setBusy(false);
@@ -255,8 +308,9 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
         await sendCreation(operation, true);
         return;
       }
+      let updated;
       try {
-        await request(root + "/" + id, { method: "PATCH", body: payload });
+        updated = await request(root + "/" + id, { method: "PATCH", body: payload });
       } catch (failure) {
         if (failure.status === 409) {
           if (failure.message.startsWith("Outstanding prerequisites")) field("status", current?.status || selection.status);
@@ -265,7 +319,14 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
         throw failure;
       }
       onChanged();
-      onClose();
+      if (editedActivity) {
+        const latest = draftFor(updated);
+        const latestLabels = updated.labels.join(", ");
+        baseline.current = { draft: latest, labels: latestLabels };
+        setDraft(latest);
+        setLabels(latestLabels);
+        setValidatingRecovered(false);
+      } else onClose();
     });
   };
 
@@ -303,235 +364,309 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
     });
   }
 
-  return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} onClose={() => { if (!saving.current) onDismiss(); }} wide>
+  const showsForm = section === "details" && !pending && !readOnly;
+  const displayed = current || selection;
+  const outcome = displayed.type === "bug" ? bugStatuses : statuses;
+  const parent = model.items.find(item => item.id === displayed.parentId);
+  const prerequisites = (displayed.prerequisiteIds || []).map(key => others.find(item => item.id === key)).filter(Boolean);
+
+  return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} subtitle={id ? displayed.title : undefined}
+    onClose={dismiss} busy={busy} drawer>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
       {[["details", "Details"], ["discussion", "Discussion"], ...(selection.type === "bug" || selection.discipline === "qa" ? [["verification", "Verification"]] : []), ["history", "History"]].map(([key, name]) =>
-        <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{name}</button>)}
+        <button type="button" key={key} aria-pressed={section === key} onClick={() => {
+          setSection(key);
+          body.current.scrollTop = 0;
+        }}>{name}</button>)}
     </nav>}
-    {error && <p className="wm-error" role="alert">{error}</p>}
-    {detailError && <p className="wm-error" role="alert">{detailError} <button type="button"
-      onClick={() => setDetailRequest(value => value + 1)}>Retry loading ticket</button></p>}
-    {section === "details" && current && (current.complete || current.status === "done") && <div className="wm-actions">
-      <span>{current.complete ? "Verified complete" : "Historical Done"}</span>
-      {!!current.revalidationIds?.length && <>
-        <span>Revalidation required ({[...new Set([...current.revalidationIds, ...current.waitingOn])]
-          .map(key => others.find(item => item.id === key)?.title || key).join(", ")})</span>
-        <button type="button" disabled={busy || current.waitingOn.length > 0} onClick={() => run(async () => {
-          await api(root + "/" + id, { method: "PATCH", body: { version: current.version, revalidate: true } });
-          onChanged();
-          onClose();
-        })}>Revalidate</button>
-      </>}
-    </div>}
-    {recovered && <p role="status">Draft recovered. Review your changes before submitting.</p>}
-    {pending && <div className="wm-form wm-form--single">
-      <p>{busy ? "Submitting" : "Creation has not been confirmed"} · {pending.payload.title}</p>
-      {!busy && <>
-        <button type="button" className="wm-primary" onClick={() => run(async () => {
-          if (validatingRecovered) await validateRecovery();
-          await sendCreation(pending);
-        })}>Retry submission</button>
-        <p>Check the project for this ticket before discarding the submission.</p>
-        <button type="button" onClick={() => remember(null)}>Discard pending submission</button>
-      </>}
-    </div>}
-    {section === "details" && id && <div className="wm-form wm-form--single">
-      <div className="wm-actions">
-        <a href={ticketLink}>Work item link</a>
-        <button type="button" disabled={busy} onClick={() => run(async () => {
-          await navigator.clipboard.writeText(new URL(ticketLink, window.location.origin).href);
-          setCopied(true);
-        })}>Copy link</button>
-        {copied && <span role="status">Link copied.</span>}
-      </div>
-      {onReportBug && <div className="wm-actions"><button type="button" onClick={onReportBug}>Report linked bug</button></div>}
-      {id && current?.discipline === "qa" && others.some(item => item.testingTaskId === id) && <div>
-        <strong>Bugs found in this task</strong>
-        <ul>{others.filter(item => item.testingTaskId === id).map(item => <li key={item.id}>
-          <a href={ticketLink.split("?")[0] + "?item=" + item.id}>{itemLabel(item)}</a> ? {bugStatuses[item.status]}
-        </li>)}</ul>
+    <div className="wm-ticket-body" ref={body}>
+      {error && <p className="wm-error" role="alert">{error}</p>}
+      {detailError && <p className="wm-error" role="alert">{detailError} <button type="button"
+        onClick={() => setDetailRequest(value => value + 1)}>Retry loading ticket</button></p>}
+      {section === "details" && current && (current.complete || current.status === "done") && <div className="wm-actions wm-ticket-state">
+        <span>{current.complete ? "Verified complete" : "Historical Done"}</span>
+        {!!current.revalidationIds?.length && <>
+          <span>Revalidation required ({[...new Set([...current.revalidationIds, ...current.waitingOn])]
+            .map(key => others.find(item => item.id === key)?.title || key).join(", ")})</span>
+          <button type="button" disabled={busy || current.waitingOn.length > 0} onClick={() => run(async () => {
+            await api(root + "/" + id, { method: "PATCH", body: { version: current.version, revalidate: true } });
+            onChanged();
+            onDismiss();
+          })}>Revalidate</button>
+        </>}
       </div>}
-      {readOnly && <>
-        <strong>{current?.title || selection.title}</strong>
-        <p>{archivedAt ? "Archived work item" : "Read-only work item"}</p>
-        <p>{current?.description || selection.description}</p>
-        {bug && <dl>
-          <dt>Status</dt><dd>{bugStatuses[current?.status || draft.status]}</dd>
-          {draft.severity && <><dt>Severity</dt><dd>{severity[draft.severity]}</dd></>}
-          {draft.reproduction && <><dt>Reproduction steps</dt><dd>{draft.reproduction}</dd></>}
-          {draft.expected && <><dt>Expected result</dt><dd>{draft.expected}</dd></>}
-          {draft.actual && <><dt>Actual result</dt><dd>{draft.actual}</dd></>}
-        </dl>}
-      </>}
-      {model.role === "owner" && !projectArchived && detail && <>
-        <div className="wm-actions">
+      {validatingRecovered && <p className="wm-ticket-state" role="status">Draft recovered. Review your changes before submitting.</p>}
+      {pending && <div className="wm-form wm-form--single">
+        <p>{busy ? "Submitting" : "Creation has not been confirmed"} · {pending.payload.title}</p>
+        {!busy && <>
+          <button type="button" className="wm-primary" onClick={() => run(async () => {
+            if (validatingRecovered) await validateRecovery();
+            await sendCreation(pending);
+          })}>Retry submission</button>
+          <p>Check the project for this ticket before discarding the submission.</p>
+          <button type="button" onClick={() => remember(null)}>Discard pending submission</button>
+        </>}
+      </div>}
+      {showsForm && <form id={formId} className="wm-form wm-ticket-form" onSubmit={save} inert={busy}
+        onInvalidCapture={event => {
+          const group = event.target.closest("details");
+          if (group) group.open = true;
+        }}>
+        <label className="wm-field-wide">Title
+          <input value={draft.title} onChange={event => field("title", event.target.value)}
+            autoFocus minLength={2} maxLength={140} required />
+        </label>
+        <label className="wm-field-wide">Description<textarea rows={3} maxLength={6000} value={draft.description}
+          onChange={event => field("description", event.target.value)} /></label>
+        <label>Status<Select aria-label="Status" options={ticketStatuses(draft.type, id ? current?.status : null, model.role)}
+          disabled={current?.automaticCompletion && current.complete}
+          value={current?.automaticCompletion && current.complete ? "done" : draft.status} onChange={event => field("status", event.target.value)} /></label>
+        <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
+          onChange={event => field("assigneeId", event.target.value || null)} /></label>
+        <label>Type
+          <Select options={types} disabled={Boolean(id && (bug || qaBug))} value={draft.type} onChange={event => {
+            const type = event.target.value;
+            setDraft(previous => ({
+              ...previous, type, status: type === "bug" ? "backlog" : previous.status, sprintId: type === "sprint" ? null : previous.sprintId,
+              parentId: parentTypes[type].includes(others.find(item => item.id === previous.parentId)?.type)
+                ? previous.parentId : null,
+            }));
+          }} />
+        </label>
+        {!bug && <label>Discipline<Select disabled={Boolean(id && model.role !== "owner")} options={disciplines} value={draft.discipline} onChange={event => field("discipline", event.target.value)} /></label>}
+        <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
+        {parentTypes[draft.type].length > 0 && <label>Parent
+          <Select aria-label="Parent" placeholder="No parent" options={optionMap(parents)} required={draft.type === "subtask"}
+            value={draft.parentId || ""} onChange={event => field("parentId", event.target.value || null)} />
+        </label>}
+        {draft.type !== "sprint" && <label>Sprint
+          <Select placeholder="No sprint" options={optionMap(others.filter(item => item.type === "sprint"))}
+            value={draft.sprintId || ""} onChange={event => field("sprintId", event.target.value || null)} />
+        </label>}
+        {bug && <>
+          {current?.status === "in_progress" && draft.status === "review" && <>
+            <label className="wm-field-wide">Implementation revision<input required maxLength={300} value={draft.implementationRevision || ""} onChange={event => field("implementationRevision", event.target.value)} /></label>
+            <label className="wm-field-wide">Implementation evidence<textarea required maxLength={4000} value={draft.implementationEvidence || ""} onChange={event => field("implementationEvidence", event.target.value)} /></label>
+          </>}
+          {["rejected", "deferred"].includes(draft.status) && current?.status !== draft.status &&
+            <label className="wm-field-wide">Reason<textarea required maxLength={2000} value={draft.reason || ""} onChange={event => field("reason", event.target.value)} /></label>}
+          <DetailsGroup title="Defect details" open={!id || undefined}>
+            <label>Severity<Select options={severity} placeholder="Unspecified" value={draft.severity || ""} onChange={event => field("severity", event.target.value || undefined)} /></label>
+            <label>Found in testing task<Select options={optionMap(others.filter(item => item.discipline === "qa" && item.type !== "bug" && !item.archivedAt))}
+              placeholder="No linked testing task" value={draft.testingTaskId || ""} onChange={event => field("testingTaskId", event.target.value || null)} /></label>
+            {[["reproduction", "Reproduction steps", 6000], ["expected", "Expected result", 4000], ["actual", "Actual result", 4000]].map(([key, title, max]) =>
+              <label className="wm-field-wide" key={key}>{title}<textarea rows={2} maxLength={max} value={draft[key] || ""} onChange={event => field(key, event.target.value)} /></label>)}
+          </DetailsGroup>
+        </>}
+        <DetailsGroup title="Scheduling and labels" open={Boolean(recovered?.labels) || undefined}>
+          <label>Start date<input type="date" value={draft.startDate || ""} onChange={event => field("startDate", event.target.value || null)} /></label>
+          <label>Due date<input type="date" min={draft.startDate || undefined}
+            value={draft.dueDate || ""} onChange={event => field("dueDate", event.target.value || null)} /></label>
+          <label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
+            onChange={event => field("estimate", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>
+          <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
+        </DetailsGroup>
+        <DetailsGroup title="Dependencies" count={draft.prerequisiteIds.length + dependents.length || undefined}>
+          <fieldset className="wm-field-wide wm-fieldset">
+            <legend>Prerequisites</legend>
+          {others.length ? <div className="wm-checklist">
+            {others.map(item => <label key={item.id} className="wm-check">
+              <input type="checkbox" checked={draft.prerequisiteIds.includes(item.id)} onChange={event =>
+                field("prerequisiteIds", event.target.checked ? [...draft.prerequisiteIds, item.id]
+                  : draft.prerequisiteIds.filter(entry => entry !== item.id))} />
+              <span>{itemLabel(item)}</span><small>{item.complete ? "Verified complete" : item.status === "done" ? "Historical Done" : statuses[item.status]}</small>
+            </label>)}
+          </div> : <p className="wm-muted">Add another work item to set a prerequisite.</p>}
+          </fieldset>
+          {dependents.length > 0 && <div className="wm-field-wide wm-ticket-related">
+            <strong>Required by</strong>
+            <ul>{dependents.map(item => <li key={item.id}>{relatedLink(item)}</li>)}</ul>
+          </div>}
+        </DetailsGroup>
+        <DetailsGroup title="Acceptance criteria" count={draft.criteria.length || undefined}>
+          <div className="wm-field-wide wm-ticket-criteria">
+          {draft.criteria.map((criterion, index) => <div className="wm-criterion" key={index}>
+            <input type="checkbox" aria-label={"Complete criterion " + (index + 1)} checked={criterion.done}
+              onChange={event => field("criteria", draft.criteria.map((entry, i) =>
+                i === index ? { ...entry, done: event.target.checked } : entry))} />
+            <input aria-label={"Criterion " + (index + 1)} value={criterion.text} required maxLength={500}
+              onChange={event => field("criteria", draft.criteria.map((entry, i) =>
+                i === index ? { ...entry, text: event.target.value } : entry))} />
+            <button type="button" aria-label={"Remove criterion " + (index + 1)} onClick={() =>
+              field("criteria", draft.criteria.filter((_, i) => i !== index))}>×</button>
+          </div>)}
+          <button type="button" disabled={draft.criteria.length >= 40} onClick={() =>
+            field("criteria", [...draft.criteria, { text: "", done: false }])}>+ Add criterion</button>
+          </div>
+        </DetailsGroup>
+      </form>}
+      {section === "details" && id && <div className="wm-form wm-form--single wm-ticket-tools">
+        <div className="wm-actions wm-ticket-links">
+          <a href={ticketLink} target="_blank" rel="noopener"><Link2 size={14} aria-hidden="true" />Work item link</a>
           <button type="button" disabled={busy} onClick={() => run(async () => {
-            cloneOperation.current ||= crypto.randomUUID();
-            await request(root + "/" + id + "/clone", { method: "POST", body: { operationId: cloneOperation.current } });
-            onChanged();
-            onClose();
-          })}>Clone ticket</button>
-          {<button type="button" disabled={busy} onClick={() => run(async () => {
-            const updated = await request(root + "/" + id + "/archive", { method: "PATCH", body: {
-              version: detail.version, archived: !detail.archivedAt,
-            } });
-            setDetail(previous => ({ ...previous, ...updated }));
-            onChanged();
-          })}>{detail.archivedAt ? "Restore ticket" : "Archive ticket"}</button>}
+            await navigator.clipboard.writeText(new URL(ticketLink, window.location.origin).href);
+            setCopied(true);
+          })}><Clipboard size={14} aria-hidden="true" />Copy link</button>
+          {copied && <span role="status">Link copied.</span>}
         </div>
-        {detail.archivedAt && <form className="wm-form wm-form--single" onSubmit={event => {
+        {onReportBug && <div className="wm-actions"><button type="button" disabled={busy} onClick={() => openRelated(onReportBug)}>Report linked bug</button></div>}
+        {current?.discipline === "qa" && linkedBugs.length > 0 && <div className="wm-ticket-related">
+          <strong>Bugs found in this task</strong>
+          <ul>{linkedBugs.map(item => <li key={item.id}>
+            {relatedLink(item)} <span>{bugStatuses[item.status]}</span>
+          </li>)}</ul>
+        </div>}
+        {readOnly && <>
+          <p className="wm-ticket-state">{archivedAt ? "Archived work item" : "Read-only work item"}</p>
+          <dl className="wm-ticket-facts">
+            <div><dt>Status</dt><dd>{outcome[displayed.status]}</dd></div>
+            <div><dt>Priority</dt><dd>{priorities[displayed.priority]}</dd></div>
+            <div><dt>Type</dt><dd>{types[displayed.type]}</dd></div>
+            <div><dt>Assignee</dt><dd>{people[displayed.assigneeId] || "Unassigned"}</dd></div>
+            <div><dt>Discipline</dt><dd>{disciplines[displayed.discipline]}</dd></div>
+            {parent && <div><dt>Parent</dt><dd>{relatedLink(parent)}</dd></div>}
+            {displayed.startDate && <div><dt>Start date</dt><dd>{displayed.startDate}</dd></div>}
+            {displayed.dueDate && <div><dt>Due date</dt><dd>{displayed.dueDate}</dd></div>}
+            {displayed.estimate != null && <div><dt>Estimate</dt><dd>{displayed.estimate} points</dd></div>}
+            {displayed.labels?.length > 0 && <div><dt>Labels</dt><dd>{displayed.labels.join(", ")}</dd></div>}
+            {bug && displayed.severity && <div><dt>Severity</dt><dd>{severity[displayed.severity]}</dd></div>}
+          </dl>
+          <section className="wm-ticket-copy"><h3>Description</h3><p>{displayed.description || "No description."}</p></section>
+          {bug && [["reproduction", "Reproduction steps"], ["expected", "Expected result"], ["actual", "Actual result"]].map(([key, label]) =>
+            displayed[key] && <section className="wm-ticket-copy" key={key}><h3>{label}</h3><p>{displayed[key]}</p></section>)}
+          {displayed.criteria?.length > 0 && <section className="wm-ticket-copy"><h3>Acceptance criteria</h3>
+            <ul>{displayed.criteria.map((criterion, index) => <li key={index}>
+              <span className="wm-ticket-criterion-state">{criterion.done ? "Complete" : "Open"}</span> {criterion.text}
+            </li>)}</ul>
+          </section>}
+          {(prerequisites.length > 0 || dependents.length > 0) && <section className="wm-ticket-copy"><h3>Dependencies</h3>
+            {prerequisites.length > 0 && <><p>Prerequisites</p><ul>{prerequisites.map(item => <li key={item.id}>{relatedLink(item)}</li>)}</ul></>}
+            {dependents.length > 0 && <><p>Required by</p><ul>{dependents.map(item => <li key={item.id}>{relatedLink(item)}</li>)}</ul></>}
+          </section>}
+        </>}
+        {model.role === "owner" && !projectArchived && detail && <>
+          <div className="wm-actions">
+            <button type="button" disabled={busy} onClick={() => run(async () => {
+              cloneOperation.current ||= crypto.randomUUID();
+              await request(root + "/" + id + "/clone", { method: "POST", body: { operationId: cloneOperation.current } });
+              onChanged();
+              onDismiss();
+            })}>Clone ticket</button>
+            {<button type="button" disabled={busy} onClick={() => run(async () => {
+              const updated = await request(root + "/" + id + "/archive", { method: "PATCH", body: {
+                version: detail.version, archived: !detail.archivedAt,
+              } });
+              setDetail(previous => ({ ...previous, ...updated }));
+              onChanged();
+            })}>{detail.archivedAt ? "Restore ticket" : "Archive ticket"}</button>}
+          </div>
+          {detail.archivedAt && <form className="wm-form wm-form--single" onSubmit={event => {
+            event.preventDefault();
+            run(async () => {
+              await request(root + "/" + id, { method: "DELETE", body: { version: detail.version, confirmNumber: Number(confirmNumber) } });
+              onChanged();
+              onClose();
+            });
+          }}>
+            <label>Type ticket number to confirm permanent deletion<input value={confirmNumber} onChange={event => setConfirmNumber(event.target.value)} /></label>
+            <button type="submit" disabled={busy || confirmNumber !== String(detail.number)}>Permanently delete draft ticket</button>
+          </form>}
+        </>}
+      </div>}
+      {section === "discussion" && <div className="wm-discussion">
+        <h3>Comments</h3>
+        {detail?.comments.map(entry => <article key={entry.id}>
+          <strong>{people[entry.authorId] || "Project member"}</strong>
+          <time dateTime={entry.createdAt}>{formatDate(entry.createdAt)}</time>
+          <p>{entry.text}</p>
+        </article>)}
+        {!detail?.comments.length && <p className="wm-muted">No comments yet.</p>}
+        {canContribute && <form onSubmit={postComment}>
+          <textarea aria-label="Comment" placeholder="Add a comment…" rows={3} maxLength={4000} required
+            value={comment} onChange={event => setComment(event.target.value)} />
+          <button className="wm-primary" disabled={!canContribute || busy || !comment.trim()}>Post comment</button>
+        </form>}
+        <h3>Attachments</h3>
+        {detail?.attachments.map(attachment => <div key={attachment.id} className="wm-attachment">
+          <button type="button" disabled={busy} onClick={() => download(attachment)}>{attachment.name}</button>
+          <small>{Math.ceil(attachment.size / 1024)} KiB</small>
+        </div>)}
+        <input ref={file} hidden type="file" onChange={attach} />
+        {!detail?.attachments.length && <p className="wm-muted">No attachments yet.</p>}
+        {canContribute && <button type="button" disabled={busy} onClick={() => file.current.click()}>+ Attach file (up to 5 MiB)</button>}
+      </div>}
+      {section === "verification" && detail && <>
+        {canVerify && <form className="wm-form wm-form--single" onSubmit={event => {
           event.preventDefault();
+          const fields = Object.fromEntries(new FormData(event.currentTarget));
           run(async () => {
-            await request(root + "/" + id, { method: "DELETE", body: { version: detail.version, confirmNumber: Number(confirmNumber) } });
-            onChanged();
-            onClose();
+            if (validatingRecovered) await validateRecovery();
+            const operation = resultOperation || { ...fields, version: detail.version, operationId: crypto.randomUUID() };
+            setResultOperation(operation);
+            try {
+              const updated = await request(root + "/" + id + "/verification", { method: "POST", body: operation });
+              setDetail(updated);
+              setVerification(emptyVerification);
+              if (!editedDetails) {
+                const latest = draftFor(updated);
+                const latestLabels = updated.labels.join(", ");
+                baseline.current = { draft: latest, labels: latestLabels };
+                setDraft(latest);
+                setLabels(latestLabels);
+                setValidatingRecovered(false);
+              }
+              setResultOperation(null);
+              setDetailRequest(value => value + 1);
+              onChanged();
+            } catch (failure) {
+              if ([400, 403, 404, 409].includes(failure.status)) setResultOperation(null);
+              throw failure;
+            }
           });
         }}>
-          <label>Type ticket number to confirm permanent deletion<input value={confirmNumber} onChange={event => setConfirmNumber(event.target.value)} /></label>
-          <button type="submit" disabled={busy || confirmNumber !== String(detail.number)}>Permanently delete draft ticket</button>
+          <label>Tested revision<input name="testedRevision" maxLength={300} required
+            value={detail.type === "bug" ? implementation?.revision || "" : verification.testedRevision}
+            onChange={event => setVerification(previous => ({ ...previous, testedRevision: event.target.value }))}
+            readOnly={detail.type === "bug"} /></label>
+          <label>Result<Select name="outcome" aria-label="Result" options={{ pass: "Pass", fail: "Fail" }}
+            value={verification.outcome} onChange={event => setVerification(previous => ({ ...previous, outcome: event.target.value }))} /></label>
+          <label>QA evidence<textarea name="evidence" required maxLength={4000} rows={4}
+            value={verification.evidence} onChange={event => setVerification(previous => ({ ...previous, evidence: event.target.value }))} /></label>
+          <button className="wm-primary" disabled={busy}>{resultOperation ? "Retry verification" : "Record verification"}</button>
         </form>}
+        <WorkHistory detail={{ ...detail, activity: detail.activity.filter(entry => ["verification_recorded", "delivered", "implementation_recorded"].includes(entry.type)) }}
+          people={people} items={model.items} />
+        {!detail.activity.some(entry => entry.type === "verification_recorded") && <p className="wm-muted">No verification recorded.</p>}
       </>}
-    </div>}
-    {section === "details" && !pending && !readOnly && <form className="wm-form" onSubmit={save}>
-      <label className="wm-field-wide">Title
-        <input value={draft.title} onChange={event => field("title", event.target.value)}
-          autoFocus minLength={2} maxLength={140} required />
-      </label>
-      <label>Type
-        <Select options={types} disabled={Boolean(id && (bug || qaBug))} value={draft.type} onChange={event => {
-          const type = event.target.value;
-          setDraft(previous => ({
-            ...previous, type, status: type === "bug" ? "backlog" : previous.status, sprintId: type === "sprint" ? null : previous.sprintId,
-            parentId: parentTypes[type].includes(others.find(item => item.id === previous.parentId)?.type)
-              ? previous.parentId : null,
-          }));
-        }} />
-      </label>
-      <label>Status<Select aria-label="Status" options={ticketStatuses(draft.type, id ? current?.status : null, model.role)}
-        disabled={current?.automaticCompletion && current.complete}
-        value={current?.automaticCompletion && current.complete ? "done" : draft.status} onChange={event => field("status", event.target.value)} /></label>
-      {!bug && <label>Discipline<Select disabled={Boolean(id && model.role !== "owner")} options={disciplines} value={draft.discipline} onChange={event => field("discipline", event.target.value)} /></label>}
-      <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
-      <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
-        onChange={event => field("assigneeId", event.target.value || null)} /></label>
-      {parentTypes[draft.type].length > 0 && <label>Parent
-        <Select aria-label="Parent" placeholder="No parent" options={optionMap(parents)} required={draft.type === "subtask"}
-          value={draft.parentId || ""} onChange={event => field("parentId", event.target.value || null)} />
-      </label>}
-      {draft.type !== "sprint" && <label>Sprint
-        <Select placeholder="No sprint" options={optionMap(others.filter(item => item.type === "sprint"))}
-          value={draft.sprintId || ""} onChange={event => field("sprintId", event.target.value || null)} />
-      </label>}
-      <label>Start date<input type="date" value={draft.startDate || ""} onChange={event => field("startDate", event.target.value || null)} /></label>
-      <label>Due date<input type="date" min={draft.startDate || undefined}
-        value={draft.dueDate || ""} onChange={event => field("dueDate", event.target.value || null)} /></label>
-      <label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
-        onChange={event => field("estimate", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>
-      <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
-      {bug && <>
-        <label>Severity<Select options={severity} placeholder="Unspecified" value={draft.severity || ""} onChange={event => field("severity", event.target.value || undefined)} /></label>
-        <label>Found in testing task<Select options={optionMap(others.filter(item => item.discipline === "qa" && item.type !== "bug" && !item.archivedAt))}
-          placeholder="No linked testing task" value={draft.testingTaskId || ""} onChange={event => field("testingTaskId", event.target.value || null)} /></label>
-        {[["reproduction", "Reproduction steps", 6000], ["expected", "Expected result", 4000], ["actual", "Actual result", 4000]].map(([key, title, max]) =>
-          <label className="wm-field-wide" key={key}>{title}<textarea rows={2} maxLength={max} value={draft[key] || ""} onChange={event => field(key, event.target.value)} /></label>)}
-        {current?.status === "in_progress" && draft.status === "review" && <>
-          <label>Implementation revision<input required maxLength={300} value={draft.implementationRevision || ""} onChange={event => field("implementationRevision", event.target.value)} /></label>
-          <label className="wm-field-wide">Implementation evidence<textarea required maxLength={4000} value={draft.implementationEvidence || ""} onChange={event => field("implementationEvidence", event.target.value)} /></label>
-        </>}
-        {["rejected", "deferred"].includes(draft.status) && current?.status !== draft.status &&
-          <label className="wm-field-wide">Reason<textarea required maxLength={2000} value={draft.reason || ""} onChange={event => field("reason", event.target.value)} /></label>}
-      </>}
-      <label className="wm-field-wide">Description<textarea rows={3} maxLength={6000} value={draft.description}
-        onChange={event => field("description", event.target.value)} /></label>
-      <fieldset className="wm-field-wide wm-fieldset">
-        <legend>Prerequisites</legend>
-        {others.length ? <div className="wm-checklist">
-          {others.map(item => <label key={item.id} className="wm-check">
-            <input type="checkbox" checked={draft.prerequisiteIds.includes(item.id)} onChange={event =>
-              field("prerequisiteIds", event.target.checked ? [...draft.prerequisiteIds, item.id]
-                : draft.prerequisiteIds.filter(entry => entry !== item.id))} />
-            <span>{itemLabel(item)}</span><small>{item.complete ? "Verified complete" : item.status === "done" ? "Historical Done" : statuses[item.status]}</small>
-          </label>)}
-        </div> : <p className="wm-muted">Add another work item to set a prerequisite.</p>}
-      </fieldset>
-      {id && others.some(item => item.prerequisiteIds.includes(id)) && <div className="wm-field-wide">
-         <strong>Required by</strong>
-         <ul className="wm-dependents">{others.filter(item => item.prerequisiteIds.includes(id))
-           .map(item => <li key={item.id}>{itemLabel(item)}</li>)}</ul>
-       </div>}
-       <fieldset className="wm-field-wide wm-fieldset">
-         <legend>Acceptance criteria</legend>
-        {draft.criteria.map((criterion, index) => <div className="wm-criterion" key={index}>
-          <input type="checkbox" aria-label={"Complete criterion " + (index + 1)} checked={criterion.done}
-            onChange={event => field("criteria", draft.criteria.map((entry, i) =>
-              i === index ? { ...entry, done: event.target.checked } : entry))} />
-          <input aria-label={"Criterion " + (index + 1)} value={criterion.text} required maxLength={500}
-            onChange={event => field("criteria", draft.criteria.map((entry, i) =>
-              i === index ? { ...entry, text: event.target.value } : entry))} />
-          <button type="button" aria-label={"Remove criterion " + (index + 1)} onClick={() =>
-            field("criteria", draft.criteria.filter((_, i) => i !== index))}>×</button>
-        </div>)}
-        <button type="button" disabled={draft.criteria.length >= 40} onClick={() =>
-          field("criteria", [...draft.criteria, { text: "", done: false }])}>+ Add criterion</button>
-      </fieldset>
-      <footer className="wm-field-wide wm-actions">
-        {detail && detail.version !== draft.version && <button type="button"
-          onClick={() => { setDraft(draftFor(detail)); setLabels(detail.labels.join(", ")); setValidatingRecovered(false); setError(""); }}>Discard draft and load latest</button>}
-        <button type="button" onClick={onClose}>{recovered ? "Discard draft" : "Cancel"}</button>
-        <button className="wm-primary" type="submit" disabled={busy}>{busy ? "Saving…" : id ? "Save changes" : "Create item"}</button>
-      </footer>
-    </form>}
-    {section === "discussion" && <div className="wm-discussion">
-      <h3>Comments</h3>
-      {detail?.comments.map(entry => <article key={entry.id}>
-        <strong>{people[entry.authorId] || "Project member"}</strong>
-        <time dateTime={entry.createdAt}>{formatDate(entry.createdAt)}</time>
-        <p>{entry.text}</p>
-      </article>)}
-      <form onSubmit={postComment}>
-        <textarea aria-label="Comment" placeholder="Add a comment…" rows={3} maxLength={4000} required
-          value={comment} onChange={event => setComment(event.target.value)} />
-        <button className="wm-primary" disabled={!canContribute || busy || !comment.trim()}>Post comment</button>
-      </form>
-      <h3>Attachments</h3>
-      {detail?.attachments.map(attachment => <div key={attachment.id} className="wm-attachment">
-        <button type="button" disabled={busy} onClick={() => download(attachment)}>{attachment.name}</button>
-        <small>{Math.ceil(attachment.size / 1024)} KiB</small>
-      </div>)}
-      <input ref={file} hidden type="file" onChange={attach} />
-      <button type="button" disabled={!canContribute || busy} onClick={() => file.current.click()}>+ Attach file (up to 5 MiB)</button>
-    </div>}
-    {section === "verification" && detail && <>
-      {canVerify && <form className="wm-form wm-form--single" onSubmit={event => {
-        event.preventDefault();
-        const fields = Object.fromEntries(new FormData(event.currentTarget));
-        run(async () => {
-          const operation = resultOperation || { ...fields, version: detail.version, operationId: crypto.randomUUID() };
-          setResultOperation(operation);
-          try {
-            const updated = await request(root + "/" + id + "/verification", { method: "POST", body: operation });
-            setDetail(updated);
-            setDraft(draftFor(updated));
-            setResultOperation(null);
-            setDetailRequest(value => value + 1);
-            onChanged();
-          } catch (failure) {
-            if ([400, 403, 404, 409].includes(failure.status)) setResultOperation(null);
-            throw failure;
-          }
-        });
-      }}>
-        <label>Tested revision<input name="testedRevision" maxLength={300} required
-          defaultValue={implementation?.revision || ""} readOnly={detail.type === "bug"} /></label>
-        <label>Result<Select name="outcome" aria-label="Result" options={{ pass: "Pass", fail: "Fail" }} /></label>
-        <label>QA evidence<textarea name="evidence" required maxLength={4000} /></label>
-        <button className="wm-primary" disabled={busy}>{resultOperation ? "Retry verification" : "Record verification"}</button>
-      </form>}
-      <WorkHistory detail={{ ...detail, activity: detail.activity.filter(entry => ["verification_recorded", "delivered", "implementation_recorded"].includes(entry.type)) }}
-        people={people} items={model.items} />
-      {!detail.activity.some(entry => entry.type === "verification_recorded") && <p className="wm-muted">No verification recorded.</p>}
-    </>}
-    {section === "history" && (detail ?
-      <WorkHistory detail={detail} people={people} items={model.items} /> : <p className="wm-muted">Loading history…</p>)}
+      {section === "verification" && !detail && !detailError && <p className="wm-ticket-state" role="status">Loading verification…</p>}
+      {section === "history" && (detail ?
+        <WorkHistory detail={detail} people={people} items={model.items} /> : <p className="wm-muted">Loading history…</p>)}
+    </div>
+    <footer className="wm-ticket-footer">
+      <div className="wm-ticket-footer-status">
+        {retainedDraft && onDraft && <span>Closing keeps your draft in this tab.</span>}
+        {showsForm && detail && detail.version !== draft.version && <button type="button" disabled={busy}
+          onClick={() => {
+            const latest = draftFor(detail);
+            const latestLabels = detail.labels.join(", ");
+            baseline.current = { draft: latest, labels: latestLabels };
+            setDraft(latest);
+            setLabels(latestLabels);
+            setComment("");
+            setVerification(emptyVerification);
+            setValidatingRecovered(false);
+            setError("");
+          }}>Discard draft and load latest</button>}
+      </div>
+      <div className="wm-ticket-footer-actions">
+        {(showsForm || retainedDraft) && <button type="button" disabled={busy} onClick={onClose}>
+          {retainedDraft ? (!id || validatingRecovered ? "Discard draft" : "Discard changes") : "Cancel"}
+        </button>}
+        {showsForm && <button className="wm-primary" type="submit" form={formId} disabled={busy}>
+          {busy ? "Saving…" : id ? "Save changes" : "Create item"}
+        </button>}
+        {!showsForm && !retainedDraft && <button type="button" disabled={busy} onClick={dismiss}>Close</button>}
+      </div>
+    </footer>
   </WorkDialog>;
 }
