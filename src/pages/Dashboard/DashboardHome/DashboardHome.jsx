@@ -1,5 +1,4 @@
 // src/pages/Dashboard/DashboardHome/DashboardHome.jsx
-import { useNavigate } from "react-router-dom";
 import BugCard from "../../../components/squash/BugCard/BugCard.jsx";
 import "./DashboardHome.css";
 
@@ -9,8 +8,6 @@ export default function DashboardHome({
   loading,
   loadError,
 }) {
-  const navigate = useNavigate();
-
   const openBugs = bugs.filter(
     (bug) => !["done", "rejected"].includes(bug.status),
   );
@@ -34,7 +31,7 @@ export default function DashboardHome({
       <header className="dashboard__page-header">
         <h1 className="dashboard__title">Dashboard</h1>
         <p className="dashboard__subtitle">
-          Welcome back to Squash. Track bugs, projects, and progress here.
+          Recent defect activity across your projects.
         </p>
       </header>
 
@@ -83,7 +80,7 @@ export default function DashboardHome({
                     key={bug._id}
                     bug={bug}
                     project={project}
-                    onClick={() => navigate("/dashboard/work/" + bug.projectId + "?item=" + bug._id)}
+                    to={"/dashboard/work/" + bug.projectId + "?item=" + bug._id}
                     className="dashboard__activity-card"
                     showProject={true}
                     showUpdatedAt={true}

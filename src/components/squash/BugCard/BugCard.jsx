@@ -1,4 +1,4 @@
-// src/components/squash/BugCard/BugCard.jsx
+import { Link } from "react-router-dom";
 import "./BugCard.css";
 import StatusBadge from "../StatusBadge/StatusBadge.jsx";
 import PriorityTag from "../PriorityTag/PriorityTag.jsx";
@@ -6,7 +6,7 @@ import PriorityTag from "../PriorityTag/PriorityTag.jsx";
 export default function BugCard({
   bug,
   project,
-  onClick,
+  to,
   className = "",
   showProject = true,
   showUpdatedAt = true,
@@ -20,19 +20,10 @@ export default function BugCard({
       day: "numeric",
     });
 
-  const rootClasses = [
-    "bug-card",
-    onClick ? "bug-card--clickable" : "",
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   return (
-    <article className={rootClasses} onClick={onClick}>
+    <Link className={"bug-card " + className} to={to}>
       <div className="bug-card__top-row">
         <div className="bug-card__id-title">
-          <span className="bug-card__id">{bug.id}</span>
           <span className="bug-card__title">{bug.title}</span>
         </div>
         <div className="bug-card__badges">
@@ -45,7 +36,7 @@ export default function BugCard({
         <div className="bug-card__meta">
           {showProject && (
             <span className="bug-card__project">
-              {project ? project.name : bug.projectId}
+              {project?.name || "Project unavailable"}
             </span>
           )}
           {showUpdatedAt && updatedAt && (
@@ -53,6 +44,6 @@ export default function BugCard({
           )}
         </div>
       )}
-    </article>
+    </Link>
   );
 }
