@@ -1,12 +1,14 @@
 import { useEffect, useId, useState } from "react";
+import { ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
 import { getRepo, getRepoIssues } from "../utils/githubApi.js";
+import { TicketType } from "./WorkTickets.jsx";
 import { bugStatuses, itemLabel, planningTypes, priorities, statuses, types } from "./workModel.js";
 import linty from "./linty-idle-poster.png";
 import "./ProjectPlanning.css";
 
 const releaseTypes = new Set(["release", "milestone"]);
 const priorityOrder = Object.keys(priorities);
-const childTypes = { milestone: "release", release: "epic", epic: "story", story: "task", task: "subtask", bug: "subtask" };
+const childTypes = { milestone: "release", release: "epic", epic: "task", story: "task", task: "subtask", bug: "subtask" };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
 function currentStatus(item) {
@@ -186,13 +188,17 @@ export function ProjectOverview({ project, model, edit, navigate }) {
   </div>;
 }
 
-function hierarchyGroups(visible, all, items, releases) {
+function lineage(item, items) {
+  const path = [];
+  for (let current = item; current && !path.includes(current); current = items.get(current.parentId)) path.push(current);
+  return path;
+}
+
+function hierarchyGroups(visible, all, items, deliveryOnly) {
   const included = new Set();
   for (const item of visible) {
-    const lineage = [];
-    for (let current = item; current && !lineage.includes(current); current = items.get(current.parentId)) lineage.push(current);
-    if (!releases || lineage.some(ancestor => releaseTypes.has(ancestor.type))) {
-      for (const ancestor of lineage) included.add(ancestor.id);
+    for (const ancestor of lineage(item, items)) {
+      if (!deliveryOnly || releaseTypes.has(ancestor.type)) included.add(ancestor.id);
     }
   }
 
@@ -206,71 +212,131 @@ function hierarchyGroups(visible, all, items, releases) {
   return groups;
 }
 
+function deliveryBlockers(all, items) {
+  const counts = new Map();
+  for (const item of all) {
+    if (item.archivedAt || !isBlocked(item)) continue;
+    for (const parent of lineage(items.get(item.parentId), items)) {
+      if (releaseTypes.has(parent.type)) counts.set(parent.id, (counts.get(parent.id) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
 function HierarchyState({ item, items }) {
   const blocked = isBlocked(item);
   const requiresRevalidation = item.revalidationIds?.length > 0;
   const note = blocked && blockers(item, items);
   return <div className="wm-plan-state">
-    <span className="wm-plan-status" data-state={item.complete ? "done" : blocked ? "blocked" : item.status}>
-      {item.archivedAt ? "Archived" : requiresRevalidation ? "Revalidation required" : item.complete ? "Verified complete" : currentStatus(item)}
+    <span className="wm-plan-status" data-state={item.archivedAt ? "archived" : item.complete ? "done" : blocked ? "blocked" : item.status}>
+      {item.archivedAt ? "Archived" : requiresRevalidation ? "Revalidation required" :
+        item.complete ? "Verified complete" : note && item.status !== "blocked" ? "Waiting" :
+          item.status === "done" && item.type !== "bug" ? "Historical Done" : currentStatus(item)}
     </span>
     {note && <span className="wm-plan-blockers" title={note}>Waiting on {note}</span>}
   </div>;
 }
 
+function AddChild({ item, create }) {
+  const childType = childTypes[item.type];
+  return create && childType && !item.archivedAt && <button type="button" className="wm-plan-icon wm-plan-add"
+    aria-label={"Add child to " + item.title} onClick={() => create({ parentId: item.id, type: childType })}>
+    <Plus size={15} aria-hidden="true" />
+  </button>;
+}
+
+function PriorityBacklog({ visible, items, people, edit, create }) {
+  const byPriority = new Map();
+  for (const item of visible) {
+    if (!byPriority.has(item.priority)) byPriority.set(item.priority, []);
+    byPriority.get(item.priority).push(item);
+  }
+  return <section className="wm-planning wm-priority-backlog" aria-label="Priority backlog">
+    <header className="wm-planning-head"><h2>Outstanding work <span>{visible.length}</span></h2></header>
+    {visible.length === 0 && <p className="wm-empty">No outstanding work matches this view.</p>}
+    {[...priorityOrder].reverse().map(priority => {
+      const entries = byPriority.get(priority);
+      if (!entries?.length) return null;
+      return <section key={priority} aria-label={priorities[priority] + " priority"}>
+        <h3 className="wm-backlog-priority" data-priority={priority}>{priorities[priority]} priority <span>{entries.length}</span></h3>
+        <ul>
+          {entries.sort(compareDueDates).map(item => {
+            const parent = items.get(item.parentId);
+            return <li className="wm-backlog-row" key={item.id}>
+              <div className="wm-plan-identity">
+                <ItemTitle {...{ item, edit }} />
+                <div className="wm-plan-meta">
+                  <TicketType item={item} />
+                  {parent && <button type="button" className="wm-backlog-parent" aria-label={"Open parent " + itemLabel(parent)}
+                    title={parent.title} onClick={() => edit(parent)}>
+                    <GitBranch size={12} aria-hidden="true" /><span>{itemLabel(parent)}</span>
+                  </button>}
+                </div>
+              </div>
+              <HierarchyState {...{ item, items }} />
+              <div className="wm-backlog-owner">
+                <span>{people[item.assigneeId] || "Unassigned"}</span>
+                {item.dueDate && <span>Due <DueDate date={item.dueDate} /></span>}
+              </div>
+              <AddChild {...{ item, create }} />
+            </li>;
+          })}
+        </ul>
+      </section>;
+    })}
+  </section>;
+}
+
 const hierarchyLabels = {
-  backlog: { region: "Backlog hierarchy", heading: "Outstanding work", empty: "No outstanding work matches this view." },
   releases: { region: "Release and milestone hierarchy", heading: "Delivery plan", empty: "No releases or milestones match this view." },
   tree: { region: "Work tree", heading: "Project hierarchy", empty: "No work items match this view." },
 };
 
-export function ProjectHierarchy({ variant = "tree", visible, all, items, people, edit, create }) {
+function PlanningTree({ variant, visible, all, items, edit, create }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   const id = useId();
-  const backlog = variant === "backlog";
   const releases = variant === "releases";
   const groups = hierarchyGroups(visible, all, items, releases);
   const { region, heading, empty } = hierarchyLabels[variant];
   const included = [...groups.values()].flat();
   const expandable = included.filter(item => groups.has(item.id));
-  const count = releases ? included.filter(item => releaseTypes.has(item.type)).length : visible.length;
+  const blocked = releases ? deliveryBlockers(all, items) : null;
 
   function branch(parentId) {
     const entries = groups.get(parentId) || [];
-    const ordered = releases ? [...entries].sort(compareDueDates) : backlog ? [...entries].sort(comparePriority) : entries;
+    const ordered = releases ? [...entries].sort(compareDueDates) : entries;
     return <ul id={parentId ? id + parentId : undefined}>
       {ordered.map(item => {
         const children = groups.get(item.id);
         const open = !collapsed.has(item.id);
-        const childType = childTypes[item.type];
-        const scopedPlan = releases && releaseTypes.has(item.type);
+        const Caret = open ? ChevronDown : ChevronRight;
+        const blockedCount = blocked?.get(item.id) || 0;
         let progress = item.progress;
         if (item.type === "sprint" && !item.revalidationIds) {
           const assigned = all.filter(entry => entry.sprintId === item.id);
           progress = { done: assigned.filter(entry => entry.complete).length, total: assigned.length };
         }
         return <li key={item.id}>
-          <div className="wm-plan-row" data-plan={scopedPlan}>
+          <div className="wm-plan-row" data-type={item.type}>
             {children ? <button type="button" className="wm-plan-icon" aria-label={(open ? "Collapse " : "Expand ") + item.title}
               aria-expanded={open} aria-controls={open ? id + item.id : undefined} onClick={() => setCollapsed(previous => {
                 const next = new Set(previous);
                 if (next.has(item.id)) next.delete(item.id);
                 else next.add(item.id);
                 return next;
-              })}><span aria-hidden="true">{open ? "⌄" : "›"}</span></button> : <span />}
+              })}><Caret size={15} aria-hidden="true" /></button> : <span />}
             <div className="wm-plan-identity">
               <ItemTitle {...{ item, edit }} />
               <div className="wm-plan-meta">
-                <span className="wm-plan-type" data-type={item.type}>{types[item.type]}</span>
-                {backlog && <span className="wm-plan-priority" data-priority={item.priority}>{priorities[item.priority]}</span>}
-                {backlog && <span>{people[item.assigneeId] || "Unassigned"}</span>}
-                {(backlog || releases) && item.dueDate && <span>Due <DueDate date={item.dueDate} /></span>}
+                <TicketType item={item} />
+                {item.dueDate && <span>Due <DueDate date={item.dueDate} /></span>}
+                {blockedCount > 0 && <span className="wm-plan-blocked-total">{blockedCount} blocked {blockedCount === 1 ? "ticket" : "tickets"}</span>}
               </div>
             </div>
             <HierarchyState {...{ item, items }} />
-            {(!backlog && !releases || scopedPlan || children) && <Progress value={progress} label={item.title + " progress"} />}
-            {create && childType && !item.archivedAt && <button type="button" className="wm-plan-icon wm-plan-add"
-              aria-label={"Add child to " + item.title} onClick={() => create({ parentId: item.id, type: childType })}>+</button>}
+            {(releases || children || planningTypes.has(item.type) || progress.total > 1) &&
+              <Progress value={progress} label={item.title + " progress"} />}
+            <AddChild {...{ item, create }} />
           </div>
           {children && open && branch(item.id)}
         </li>;
@@ -278,9 +344,9 @@ export function ProjectHierarchy({ variant = "tree", visible, all, items, people
     </ul>;
   }
 
-  return <section className="wm-planning" aria-label={region}>
+  return <section className={"wm-planning " + (releases ? "wm-delivery-plan" : "wm-work-tree")} aria-label={region}>
     <header className="wm-planning-head">
-      <h2>{heading} <span>{count}</span></h2>
+      <h2>{heading} <span>{releases ? included.length : visible.length}</span></h2>
       {expandable.length > 0 && <div className="wm-actions">
         <button type="button" onClick={() => setCollapsed(new Set())}>Expand all</button>
         <button type="button" onClick={() => setCollapsed(new Set(expandable.map(item => item.id)))}>Collapse all</button>
@@ -288,4 +354,8 @@ export function ProjectHierarchy({ variant = "tree", visible, all, items, people
     </header>
     {groups.size ? branch(null) : <p className="wm-empty">{empty}</p>}
   </section>;
+}
+
+export function ProjectHierarchy({ variant = "tree", ...props }) {
+  return variant === "backlog" ? <PriorityBacklog {...props} /> : <PlanningTree variant={variant} {...props} />;
 }

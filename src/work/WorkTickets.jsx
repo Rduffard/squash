@@ -1,15 +1,15 @@
-import { ArrowDown, ArrowUp, Bug, CheckSquare2, ChevronsUp, CircleDot, Equal, GitBranch, Layers, ListTree, MoreHorizontal, Package, Flag, Timer } from "lucide-react";
+import { ArrowDown, ArrowUp, Bug, CheckSquare2, ChevronsUp, CircleDot, Equal, GitBranch, Layers, MoreHorizontal, Package, Flag, Timer } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import { bugStatuses, priorities, statuses, types } from "./workModel.js";
 
 const typeIcons = {
-  bug: Bug, task: CheckSquare2, subtask: GitBranch, epic: Layers, story: ListTree,
+  bug: Bug, task: CheckSquare2, subtask: GitBranch, epic: Layers, story: CheckSquare2,
   release: Package, milestone: Flag, sprint: Timer,
 };
 
 const priorityIcons = { critical: ChevronsUp, high: ArrowUp, medium: Equal, low: ArrowDown };
 
-function TicketType({ item }) {
+export function TicketType({ item }) {
   const Icon = typeIcons[item.type] || CircleDot;
   return <span className="wm-ticket-type" data-type={item.type}><Icon size={14} aria-hidden="true" />{types[item.type]}</span>;
 }

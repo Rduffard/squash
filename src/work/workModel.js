@@ -22,9 +22,12 @@ export function ticketStatuses(type, status, role) {
     allowed.includes(key) && (key === status || !forbidden.includes(key))));
 }
 export const types = {
-  milestone: "Milestone", release: "Release", epic: "Epic", story: "Story",
+  milestone: "Milestone", release: "Release", epic: "Objective", story: "Task",
   task: "Task", subtask: "Subtask", bug: "Bug", sprint: "Sprint",
 };
+// Story remains a wire type because it can parent Tasks and Bugs.
+export const typeOptions = { ...types, story: "Task (legacy Story hierarchy)" };
+export const typeFilterOptions = Object.fromEntries(Object.entries(types).filter(([type]) => type !== "story"));
 export const priorities = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 export const parentTypes = {
   milestone: [], release: ["milestone"], epic: ["milestone", "release"],
