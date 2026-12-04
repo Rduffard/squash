@@ -225,11 +225,13 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   const [showArchived, setShowArchived] = useState(false);
   const [bugStatus, setBugStatus] = useState("");
   const [manualSelection, setManualSelection] = useState(null);
+  const [lastSelectedId, setLastSelectedId] = useState(null);
   const [handledLink, setHandledLink] = useState("");
   const linked = linkedItemId && model?.items.find(item => item.id === linkedItemId);
   if (model && (linkedItemId || "") !== handledLink) {
     setHandledLink(linkedItemId || "");
     if (linked && !snapshot) {
+      setLastSelectedId(linked.id);
       setManualSelection({ ...linked, editable: !project.archivedAt && !linked.archivedAt && canEditTicket(model, linked) });
     }
   }
@@ -344,6 +346,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
         return;
       }
       setRecovered(snapshot);
+      if (item.id) setLastSelectedId(item.id);
       setSelection({ ...item, editable: true });
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -354,6 +357,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     }
   }
   function open(item) {
+    if (item.id) setLastSelectedId(item.id);
     setRecovered(null);
     const editable = !snapshot && !project.archivedAt && !item.archivedAt &&
       (item.id ? canEditTicket(model, item) : canCreate);
@@ -453,10 +457,10 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
         {!model.items.some(item => ["release", "milestone"].includes(item.type) && !item.archivedAt) && <p className="wm-empty">No releases or milestones yet.</p>}
       </section> : board ?
       <Kanban key={view} {...{ visible, items, people, change, create, qa, filtered, busy }} edit={open}
-        selectedId={selection?.id} canAssign={model.role === "owner"}
+        selectedId={selection?.id || lastSelectedId} canAssign={model.role === "owner"}
         canEdit={item => !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} allowDrop={!busy && canCreate} /> :
       list ? <TicketList {...{ visible, items, people, filtered }} edit={open}
-        selectedId={selection?.id} title={view === "qa-bugs" ? "Bug validations" : "Tickets"} /> :
+        selectedId={selection?.id || lastSelectedId} title={view === "qa-bugs" ? "Bug validations" : "Tickets"} /> :
       <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create }} all={model.items} edit={open} />}
     {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, recovered }}
       onOpenRelated={open} onReportBug={selection.id && selection.discipline === "qa" && selection.type !== "bug" && !selection.archivedAt &&
