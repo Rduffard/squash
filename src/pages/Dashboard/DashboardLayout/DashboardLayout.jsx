@@ -1,20 +1,14 @@
-import { Outlet } from "react-router-dom";
-import Header from "../../../components/layout/Header/Header.jsx";
-import Sidebar from "../../../components/layout/Sidebar/Sidebar.jsx";
-import "./DashboardLayout.css";
+import { useState } from "react";
+import { Outlet, useMatch } from "react-router-dom";
+import WorkspaceLayout from "../../../work/WorkspaceLayout.jsx";
+import DashboardNavigation from "./DashboardNavigation.jsx";
 
 export default function DashboardLayout() {
-  return (
-    <div className="dashboard-layout">
-      <Header />
+  const projectWorkspace = useMatch("/dashboard/work/:projectId?");
+  const draftState = useState({});
+  if (projectWorkspace) return <Outlet context={draftState} />;
 
-      <div className="dashboard-layout__body">
-        <Sidebar />
-
-        <main className="dashboard-layout__main">
-          <Outlet />
-        </main>
-      </div>
-    </div>
-  );
+  return <WorkspaceLayout applicationLinks={onNavigate => <DashboardNavigation onNavigate={onNavigate} />}>
+    <Outlet />
+  </WorkspaceLayout>;
 }

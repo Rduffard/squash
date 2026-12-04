@@ -124,12 +124,6 @@ function App() {
     [getToken, syncWorkProject],
   );
 
-  // ✅ NEW: Full-screen preloader during initial authenticated fetch
-  // (Does not block Landing/Login/Register when logged out)
-  if (loading) {
-    return <Preloader text="Loading your workspace..." />;
-  }
-
   return (
     <Routes>
         <Route path="/public/project/:projectId" element={<PublicProject />} />
@@ -141,7 +135,7 @@ function App() {
       <Route element={<ProtectedRoute />}>
         <Route
           path="/dashboard"
-          element={<DashboardLayout loading={loading} loadError={loadError} />}
+          element={<DashboardLayout key={accountId} />}
         >
           <Route
             index
@@ -170,7 +164,7 @@ function App() {
 
           <Route path="projects/:projectId" element={<ProjectRedirect />} />
           <Route path="bugs" element={<Navigate to="/dashboard/work?view=bugs" replace />} />
-          <Route path="bugs/:bugId" element={<BugRedirect bugs={bugs} />} />
+          <Route path="bugs/:bugId" element={loading ? <Preloader text="Loading your workspace…" /> : <BugRedirect bugs={bugs} />} />
           <Route path="work/:projectId?" element={<WorkPage onProjectsChanged={syncWorkProject} />} />
           <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
