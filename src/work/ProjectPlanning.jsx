@@ -167,7 +167,10 @@ export function ProjectOverview({ project, model, edit, navigate }) {
               {[["engineering", "Engineering"], ["qa", "QA"]].map(([key, label]) => {
                 const tickets = disciplineWork.filter(item => (item.discipline || "engineering") === key);
                 const completed = tickets.filter(item => item.complete).length;
-                return <div key={key}><strong>{label}</strong>
+                return <div key={key}>
+                  <button type="button" className="wm-plan-link" onClick={() => navigate(key + "-work")}>
+                    {label} workspace <span aria-hidden="true">→</span>
+                  </button>
                   <Progress value={{ done: completed, total: tickets.length }} label={label + " ticket completion"} />
                 </div>;
               })}

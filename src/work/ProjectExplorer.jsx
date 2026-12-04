@@ -1,5 +1,5 @@
 import React, { createElement, useId } from "react";
-import { ChevronDown, ChevronRight, Folder, Settings2, ChartNoAxesColumnIncreasing } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, Settings2 } from "lucide-react";
 import { explorerGroups } from "./workspaceViews.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 
@@ -27,11 +27,9 @@ export default function ProjectExplorer({ view, setView, canManage, openSettings
         </div>
       </div>;
     })}
-    <div className="sq-project-nav-end">
-      <button className="sq-nav-link" type="button" aria-current={view === "reports" ? "page" : undefined}
-        onClick={() => go("reports")}><ChartNoAxesColumnIncreasing size={16} aria-hidden="true" />Reports</button>
-      {canManage && <button className="sq-nav-link" type="button"
-        onClick={() => { openSettings(); onNavigate(); }}><Settings2 size={16} aria-hidden="true" />Project settings</button>}
-    </div>
+    {canManage && <div className="sq-project-nav-end">
+      <button className="sq-nav-link" type="button"
+        onClick={() => { openSettings(); onNavigate(); }}><Settings2 size={16} aria-hidden="true" />Project settings</button>
+    </div>}
   </nav>;
 }

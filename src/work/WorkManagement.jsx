@@ -240,8 +240,8 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     (view !== "bugs" || item.type === "bug" && (bugStatus === "all" ||
       (bugStatus ? item.status === bugStatus : ["backlog", "ready", "in_progress"].includes(item.status)))) &&
     (view !== "qa-bugs" || item.type === "bug" && bugsForQA.has(item.status)) &&
-    (!work && view !== "tree" ||
-      (item.type === "bug" ? (view === "tree" || (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress"].includes(item.status))) :
+    (!work ||
+      (item.type === "bug" ? (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress"].includes(item.status)) :
         (item.discipline === "qa") === qa)) &&
     (showArchived || !item.archivedAt) &&
     (!searchText || [item.title, item.description, "#" + item.number, ...item.labels].some(text => text.toLowerCase().includes(searchText))) &&
@@ -298,7 +298,6 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   } : null;
 
   const overview = view === "overview";
-  const reports = view === "reports";
   const filterCount = [view === "bugs" && bugStatus, priority, assignee, readiness, itemType, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
@@ -315,19 +314,21 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   return <>
     <header className="wm-page-head">
       <div>
-        <p className="wm-breadcrumb"><span>{project.name}</span><ChevronRight size={13} aria-hidden="true" />{group}</p>
-        {!overview && <h1>{work ? group + " work" : label}</h1>}
+        {overview ? <p className="wm-breadcrumb">Project overview</p> : <>
+          <p className="wm-breadcrumb"><span>{project.name}</span><ChevronRight size={13} aria-hidden="true" />{group}</p>
+          <h1>{label}</h1>
+        </>}
       </div>
       <div className="wm-actions">
         {project.archivedAt && <span className="wm-archived" role="status">Archived project</span>}
         <button type="button" title="Refresh" aria-label="Refresh" className="wm-icon-action"
           onClick={() => { setError(""); refreshData(); }}><RotateCw size={16} aria-hidden="true" /></button>
-        {create && !overview && !reports && <button type="button" className="wm-primary wm-add-item" aria-label="+ New item" onClick={() => create({})}>
+        {create && !overview && <button type="button" className="wm-primary wm-add-item" aria-label="+ New item" onClick={() => create({})}>
           <span aria-hidden="true">+</span> New item
         </button>}
       </div>
     </header>
-    {!overview && !reports && <div className="wm-summary">
+    {!overview && <div className="wm-summary">
       <div className="wm-summary-views">
         {work && <div className="wm-view-switch" role="group" aria-label="Work presentation">
           <button type="button" aria-pressed={board} onClick={() => setFormat("board")}><Columns3 size={15} aria-hidden="true" />Board</button>
@@ -344,7 +345,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     </div>}
     {!selection && snapshot && snapshot.actorId === model.actorId && !offer && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {recoveryError && <p role="alert">{recoveryError}</p>}
-    {!overview && !reports && <div className="wm-filters">
+    {!overview && <div className="wm-filters">
       <label className="wm-search"><Search aria-hidden="true" size={15} /><input type="search" placeholder="Search work…" aria-label="Search work" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <button type="button" className="wm-filter-trigger" aria-expanded={showFilters} aria-controls={filtersId}
         onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={15} aria-hidden="true" />Filters{filterCount > 0 && " (" + filterCount + ")"}</button>
@@ -368,17 +369,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     {Object.entries(mutationErrors).map(([key, failure]) =>
       <p key={key} className="wm-error" role="alert">{failure.title}: {failure.message} <button type="button"
         onClick={() => dismissMutation(key)}>Dismiss</button></p>)}
-    {overview ? <ProjectOverview {...{ project, model }} edit={open} navigate={setView} /> :
-      reports ? <section className="wm-report" aria-label="Project completion report">
-        <h2>Release and milestone completion</h2>
-        {model.items.filter(item => ["release", "milestone"].includes(item.type) && !item.archivedAt).map(item =>
-          <div className="wm-report-row" key={item.id}>
-            <span className="wm-type" data-type={item.type}>{types[item.type]}</span>
-            <button className="wm-item-title" type="button" onClick={() => open(item)}>{item.title}</button>
-            <Progress progress={item.progress} label={item.title} />
-          </div>)}
-        {!model.items.some(item => ["release", "milestone"].includes(item.type) && !item.archivedAt) && <p className="wm-empty">No releases or milestones yet.</p>}
-      </section> : board ?
+    {overview ? <ProjectOverview {...{ project, model }} edit={open} navigate={setView} /> : board ?
       <Kanban key={view} {...{ visible, items, people, change, create, qa, filtered, busy }} edit={open}
         selectedId={selection?.id || lastSelectedId} canAssign={model.role === "owner"}
         canEdit={item => !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} allowDrop={!busy && canCreate} /> :

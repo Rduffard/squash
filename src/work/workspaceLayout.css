@@ -38,7 +38,7 @@
 .sq-explorer button { color: inherit; font: inherit; cursor: pointer; }
 .sq-explorer-head { height: 66px; display: flex; justify-content: space-between; align-items: center; padding: 0 13px 0 17px; flex: none; }
 .sq-wordmark { display: inline-flex; align-items: center; gap: 9px; font-size: 1.35rem; font-weight: 760; letter-spacing: -.065em; line-height: 1; }
-.sq-wordmark i { display: block; width: 14px; height: 14px; border-radius: 5px 5px 5px 2px; transform: rotate(-18deg); background: var(--sq-orange); box-shadow: inset -4px -3px #d87238; }
+.sq-wordmark i { display: block; width: 14px; height: 14px; border-radius: 5px 5px 5px 2px; transform: rotate(-18deg); background: var(--sq-orange, #ffab69); box-shadow: inset -4px -3px #d87238; }
 .sq-explorer-body { min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 0 10px 10px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .sq-project-tools { margin: 0 3px 17px; display: flex; align-items: end; gap: 5px; }
 .sq-project-tools label { display: grid; flex: 1; gap: 6px; min-width: 0; }

@@ -70,6 +70,8 @@ export function AuthProvider({ children }) {
   const [account, setAccount] = useState(readAuth);
   const active = useRef(account);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const logoutRequest = useRef(null);
   const epoch = useRef(0);
   const lastCheck = useRef(0);
   const check = useRef(null);
@@ -94,16 +96,23 @@ export function AuthProvider({ children }) {
     applyAccount(next);
   }, [applyAccount]);
 
-  async function logout() {
+  function logout() {
+    if (logoutRequest.current) return logoutRequest.current;
+    const token = active.current.token;
     epoch.current++;
+    setIsSigningOut(true);
     applyAccount(signedOut);
     clearAuth();
-    await Promise.allSettled([
+    logoutRequest.current = Promise.allSettled([
       fetch(`${API_BASE}/auth/session/logout`, { method: "POST", credentials: "include" }),
       ...(token ? [fetch(`${API_BASE}/auth/token/logout`, {
         method: "POST", headers: { Authorization: `Bearer ${token}` },
       })] : []),
-    ]);
+    ]).finally(() => {
+      logoutRequest.current = null;
+      setIsSigningOut(false);
+    });
+    return logoutRequest.current;
   }
 
   // A request after a long sleep waits for session renewal before using the
@@ -123,6 +132,7 @@ export function AuthProvider({ children }) {
     check.current = sessionCheck;
 
     function refresh() {
+      if (logoutRequest.current) return logoutRequest.current;
       if (sessionCheck.pending) return sessionCheck.pending;
       lastCheck.current = Date.now();
       sessionCheck.pending = load();
@@ -185,7 +195,7 @@ export function AuthProvider({ children }) {
     };
   }, [applyAccount, login]);
 
-  const value = { user, token, accountId, getToken, isLoading, login, logout };
+  const value = { user, token, accountId, getToken, isLoading: isLoading || isSigningOut, isSigningOut, login, logout };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

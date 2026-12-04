@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import { workApi } from "./api.js";
-import "../pages/Login/Login.css";
+import "../styles/entry.css";
 
 export default function InvitationPage({ onAccepted }) {
   const { hash } = useLocation();
@@ -19,21 +19,22 @@ export default function InvitationPage({ onAccepted }) {
     try {
       const project = await api("/squash/projects/invitations/accept", { method: "POST", body: { token: invitation } });
       onAccepted?.(project);
-      navigate("/dashboard/work/" + project._id, { replace: true });
+      navigate("/dashboard/work/" + project._id + "?view=overview", { replace: true });
     } catch (failure) {
       setError(failure.message);
       setBusy(false);
     }
   }
 
-  return <main className="login">
-    <section className="login__card">
-      <h1 className="login__title">Squash project invitation</h1>
+  return <main className="sq-entry">
+    <section className="sq-entry-card">
+      <Link to="/" className="sq-wordmark"><i aria-hidden="true" />Squash</Link>
+      <h1>Squash project invitation</h1>
       {!invitation ? <p role="status">This invitation link is incomplete or invalid.</p> : isLoading ? <p role="status">Checking your session.</p> : <>
-        {error && <p className="login__error" role="alert">{error}</p>}
+        {error && <p className="sq-entry-error" role="alert">{error}</p>}
         {user ? <>
           <p>Accept using the Crossworld account associated with the invited email.</p>
-          <button type="button" disabled={busy} onClick={accept}>Accept project invitation</button>
+          <button type="button" className="sq-entry-primary" disabled={busy} onClick={accept}>Accept project invitation</button>
           <button type="button" disabled={busy} onClick={() => { setError(""); logout(); }}>Switch account</button>
         </> : <>
           <p>Use the invited email address to sign in or create an account.</p>

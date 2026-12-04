@@ -6,8 +6,8 @@ import { getUserDisplayName } from "../../../utils/userDisplay.js";
 export default function DashboardNavigation({ project, onNavigate }) {
   if (project) {
     return <nav className="sq-workspace-return" aria-label="Leave project workspace">
-      <Link className="sq-nav-link" to="/dashboard/projects" onClick={onNavigate}>
-        <ArrowLeft size={16} aria-hidden="true" />All projects
+      <Link className="sq-nav-link" to="/dashboard" onClick={onNavigate}>
+        <ArrowLeft size={16} aria-hidden="true" />Back to Dashboard
       </Link>
     </nav>;
   }
@@ -27,7 +27,7 @@ export function AccountControls({ onNavigate }) {
     <button type="button" className="sq-icon-button" title="Logout" aria-label="Logout" onClick={() => {
       onNavigate();
       void logout();
-      navigate("/login");
+      navigate("/login", { replace: true });
     }}><LogOut size={16} aria-hidden="true" /></button>
   </nav>;
 }

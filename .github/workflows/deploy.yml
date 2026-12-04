@@ -100,9 +100,9 @@ jobs:
             --no-perms \
             dist/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
 
-      - name: Verify the hosted revision and Work route
+      - name: Verify the hosted revision and public entry point
         run: |
           curl -fsS --retry 3 "https://squash.crossworldcreative.com/release.json?revision=$GITHUB_SHA" |
             jq -e --arg frontend "$GITHUB_SHA" --arg backend "$SQUASH_BACKEND_REVISION" \
               '.frontend == $frontend and .testedBackend == $backend'
-          curl -fsS -o /dev/null https://squash.crossworldcreative.com/dashboard/work
+          curl -fsS -o /dev/null https://squash.crossworldcreative.com/

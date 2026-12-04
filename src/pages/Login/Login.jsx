@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth.js";
-import "./Login.css";
+import "../../styles/entry.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
 
 function Login() {
-  const { login,user,isLoading } = useAuth();
+  const { login, user, isLoading, isSigningOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -15,10 +15,12 @@ function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
+    setPending(true);
 
     try {
       const res = await fetch(`${API_BASE}/auth/signin`, {
@@ -43,55 +45,60 @@ function Login() {
       login(me, token, Boolean(data.user));
       navigate(from, { replace: true });
     } catch (err) {
-      console.error(err);
       setError(err.message || "Login failed");
+    } finally {
+      setPending(false);
     }
   }
 
-  if (isLoading) return <p>Checking your Crossworld session…</p>;
-  if (user) return <Navigate to={from} replace />;
+  if (!isLoading && user) return <Navigate to={from} replace />;
   return (
-    <main className="login">
-      <div className="login__card fade-in">
-        <h1 className="login__title">Login</h1>
-        <p><a href="https://crossworldcreative.com/?continue=squash">Sign in with Crossworld</a></p>
+    <main className="sq-entry">
+      <section className="sq-entry-card">
+        <Link to="/" className="sq-wordmark"><i aria-hidden="true" />Squash</Link>
+        <h1>Sign in to Squash</h1>
+        {isLoading ? (
+          <p role="status">{isSigningOut ? "Signing out…" : "Checking your Crossworld session…"}</p>
+        ) : (
+          <>
+            <p>Use your Crossworld account to sign in.</p>
 
-        <form className="login__form" onSubmit={handleSubmit}>
-          <label className="login__label">
-            Email
-            <input
-              className="login__input"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
-          </label>
+            <form className="sq-entry-form" onSubmit={handleSubmit}>
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  required
+                />
+              </label>
 
-          <label className="login__label">
-            Password
-            <input
-              className="login__input"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
-          </label>
+              <label>
+                Password
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+              </label>
 
-          {error ? <p className="login__error">{error}</p> : null}
+              {error && <p className="sq-entry-error" role="alert">{error}</p>}
 
-          <button className="login__button" type="submit">
-            Log in
-          </button>
-        </form>
+              <button className="sq-entry-primary" type="submit" disabled={pending}>
+                Log in
+              </button>
+            </form>
 
-        <p className="login__hint">
-          New to Squash? <Link to="/register" state={location.state}>Create an account</Link>
-        </p>
-      </div>
+            <p>
+              New to Squash? <Link to="/register" state={location.state}>Create an account</Link>
+            </p>
+          </>
+        )}
+      </section>
     </main>
   );
 }

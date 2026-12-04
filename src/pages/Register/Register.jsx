@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth.js";
-import "./Register.css";
+import "../../styles/entry.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
 
@@ -17,10 +17,12 @@ function Register() {
   const [password, setPassword] = useState("");
 
   const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
+    setPending(true);
 
     try {
       // 1) signup
@@ -64,21 +66,22 @@ function Register() {
 
       navigate(invite || "/dashboard", { replace: true });
     } catch (err) {
-      console.error(err);
       setError(err.message || "Register failed");
+    } finally {
+      setPending(false);
     }
   }
 
   return (
-    <main className="register">
-      <div className="register__card fade-in">
-        <h1 className="register__title">Create account</h1>
+    <main className="sq-entry">
+      <section className="sq-entry-card">
+        <Link to="/" className="sq-wordmark"><i aria-hidden="true" />Squash</Link>
+        <h1>Create a Crossworld account</h1>
 
-        <form className="register__form" onSubmit={handleSubmit}>
-          <label className="register__label">
+        <form className="sq-entry-form" onSubmit={handleSubmit}>
+          <label>
             Name
             <input
-              className="register__input"
               value={name}
               onChange={(e) => setName(e.target.value)}
               minLength={2}
@@ -87,10 +90,9 @@ function Register() {
             />
           </label>
 
-          <label className="register__label">
+          <label>
             Avatar URL (optional)
             <input
-              className="register__input"
               type="url"
               value={avatar}
               onChange={(e) => setAvatar(e.target.value)}
@@ -98,10 +100,9 @@ function Register() {
             />
           </label>
 
-          <label className="register__label">
+          <label>
             Email
             <input
-              className="register__input"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -110,10 +111,9 @@ function Register() {
             />
           </label>
 
-          <label className="register__label">
+          <label>
             Password
             <input
-              className="register__input"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -123,17 +123,17 @@ function Register() {
             />
           </label>
 
-          {error ? <p className="register__error">{error}</p> : null}
+          {error && <p className="sq-entry-error" role="alert">{error}</p>}
 
-          <button className="register__button" type="submit">
+          <button className="sq-entry-primary" type="submit" disabled={pending}>
             Create account
           </button>
         </form>
 
-        <p className="register__hint">
+        <p>
           Already have an account? <Link to="/login" state={invite ? { from: invite } : undefined}>Log in</Link>
         </p>
-      </div>
+      </section>
     </main>
   );
 }

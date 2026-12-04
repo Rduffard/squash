@@ -323,7 +323,7 @@
 .wm-card-menu .wm-card-edits { grid-template-columns: minmax(0, 1fr); padding-top: 6px; border-top: 1px solid var(--wm-line); }
 .wm-card-menu:not([open]) .wm-card-edits { display: none; }
 
-.wm-list, .wm-report { border: 1px solid var(--wm-line); border-radius: 8px; background: var(--wm-panel); overflow: hidden; }
+.wm-list { border: 1px solid var(--wm-line); border-radius: 8px; background: var(--wm-panel); overflow: hidden; }
 .wm-table-scroll { overflow: auto; max-width: 100%; scrollbar-width: thin; }
 .wm-table { border-collapse: collapse; min-width: 820px; width: 100%; text-align: start; }
 .wm-table :is(th,td) { padding: 8px 9px; border-bottom: 1px solid var(--wm-line); text-align: start; }
@@ -337,8 +337,6 @@
 .wm-list-empty { padding: 28px; }
 .wm-list-empty strong { color: var(--wm-ink); }
 .wm-list-empty p { margin-top: 4px; }
-.wm-report h2 { font-size: 1rem; padding: 12px; }
-.wm-report-row { display: grid; grid-template-columns: 75px minmax(0, 1fr) auto; gap: 9px; align-items: center; padding: 11px; border-top: 1px solid var(--wm-line); }
 
 @media (max-width: 800px) {
   .wm--workspace { padding-top: 15px; }
@@ -352,8 +350,6 @@
   .wm-ticket-card .wm-item-title { min-height: 44px; }
   .wm-ticket-card .wm-card-top { padding-right: 30px; }
   .wm-card-menu summary { width: 32px; height: 32px; }
-  .wm-report-row { grid-template-columns: 67px minmax(0, 1fr); }
-  .wm-report-row .wm-progress { grid-column: 2; }
 }
 
 @media (max-width: 390px) {

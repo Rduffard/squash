@@ -66,16 +66,42 @@ try {
   assert.equal(signup.status, 201);
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  await page.goto(origin + "/dashboard/projects");
+  const enterCredentials = async () => {
+    await page.getByLabel("Email").fill(credentials.email);
+    await page.getByLabel("Password").fill(credentials.password);
+    await page.getByRole("button", { name: "Log in", exact: true }).click();
+    await page.waitForURL(origin + "/dashboard");
+    await page.getByRole("heading", { name: "Dashboard", exact: true }).waitFor();
+  };
+  await page.goto(origin + "/");
+  await page.getByRole("link", { name: "Enter", exact: true }).click();
   await page.waitForURL("**/login");
-  await page.getByLabel("Email").fill(credentials.email);
-  await page.getByLabel("Password").fill(credentials.password);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await enterCredentials();
+  await page.getByRole("heading", { name: "No projects yet", exact: true }).waitFor();
+
+  const logoutUrl = origin + "/auth/session/logout";
+  const finishLogout = Promise.withResolvers();
+  await page.route(logoutUrl, async route => {
+    await finishLogout.promise;
+    await route.continue();
+  }, { times: 1 });
+  const logoutStarted = page.waitForRequest(logoutUrl);
+  const logoutFinished = page.waitForResponse(logoutUrl);
+  try {
+    await page.getByRole("button", { name: "Logout", exact: true }).click();
+    await logoutStarted;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.getByRole("button", { name: "Log in", exact: true }).isVisible(), false);
+  } finally {
+    finishLogout.resolve();
+  }
+  await logoutFinished;
+  await page.waitForURL("**/login");
+  await enterCredentials();
+
+  await page.getByRole("navigation", { name: "Application navigation", exact: true })
+    .getByRole("link", { name: "Projects", exact: true }).click();
   await page.waitForURL("**/dashboard/projects");
-  const emptyDashboard = await browser.newPage({ storageState: await page.context().storageState() });
-  await emptyDashboard.goto(origin + "/dashboard");
-  await emptyDashboard.getByRole("heading", { name: "No projects yet", exact: true }).waitFor();
-  await emptyDashboard.close();
   await page.getByRole("button", { name: /new project/i }).click();
   const createProjectDialog = page.getByRole("dialog", { name: "Create project", exact: true });
   await createProjectDialog.getByLabel("Name", { exact: true }).fill("Disposable release check");
@@ -91,7 +117,7 @@ try {
   await row.click();
   await page.waitForURL(overviewPath);
   await page.getByRole("group", { name: "Engineering", exact: true })
-    .getByRole("button", { name: "Work", exact: true }).click();
+    .getByRole("button", { name: "Engineering work", exact: true }).click();
   await page.getByLabel("Kanban board", { exact: true }).waitFor();
   const root = origin + "/squash/projects/" + project._id + "/work";
   const token = await page.evaluate(() => JSON.parse(localStorage.getItem("cw_auth")).token);
@@ -271,7 +297,7 @@ try {
     await memberPage.getByLabel("Email").fill(account.email);
     await memberPage.getByLabel("Password").fill(account.password);
     await memberPage.getByRole("button", { name: "Log in", exact: true }).click();
-    await memberPage.waitForURL("**/dashboard/**");
+    await memberPage.waitForURL(origin + "/dashboard");
     await memberPage.goto(origin + "/dashboard/work/" + project._id);
     await memberPage.getByLabel("Kanban board").waitFor();
     assert.equal(await recoverDraft.count(), 0);
@@ -326,7 +352,7 @@ try {
   await dialog.waitFor({ state: "hidden" });
   const updated = await page.request.get(root + "/" + blocked.id, { headers: auth });
   assert.equal((await updated.json()).parentId, parent.id);
-  await page.getByRole("group", { name: "Engineering", exact: true }).getByRole("button", { name: "Work", exact: true }).click();
+  await page.getByRole("group", { name: "Engineering", exact: true }).getByRole("button", { name: "Engineering work", exact: true }).click();
   await page.getByRole("button", { name: "Board", exact: true }).click();
   await page.getByRole("button", { name: "+ New item", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Browser verification task");
@@ -425,7 +451,9 @@ try {
   await linkedDialog.getByRole("heading", { name: "Work item #" + blocked.number, exact: true }).waitFor();
   await linkedDialog.getByRole("button", { name: "Close dialog", exact: true }).click();
   await compatibility.getByLabel("Kanban board", { exact: true }).waitFor();
-  assert.equal(await compatibility.getByRole("link", { name: "All projects", exact: true }).count(), 1);
+  const exitLink = compatibility.getByRole("link", { name: "Back to Dashboard", exact: true });
+  assert.equal(await exitLink.count(), 1);
+  assert.equal(await exitLink.getAttribute("href"), "/dashboard");
   assert.equal(await compatibility.getByRole("link", { name: "Dashboard", exact: true }).count(), 0);
   assert.equal(await compatibility.getByRole("link", { name: "Work", exact: true }).count(), 0);
   await compatibility.goto(selectedPath + "?view=qa-tasks");
@@ -518,8 +546,8 @@ try {
   await page.goto(origin + "/dashboard/work/" + removed._id);
   await page.getByText("Project unavailable", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Kanban board").count(), 0);
-  await page.getByRole("link", { name: "All projects", exact: true }).click();
-  await page.waitForURL("**/dashboard/projects");
+  await page.getByRole("link", { name: "Back to Dashboard", exact: true }).click();
+  await page.waitForURL(origin + "/dashboard");
 
   const objective = await createFixture({ title: "Frontend consolidation", type: "objective" });
   for (const type of ["epic", "story", "sprint"]) {
@@ -558,6 +586,7 @@ try {
   await page.getByRole("button", { name: "Board", exact: true }).click();
   console.log("Authenticated canonical ticket deep links and Objective and Task types passed");
 
+  const qaHierarchyTicket = await createFixture({ title: "Verify the release", discipline: "qa" });
   const dashboardTicket = await createFixture({
     title: "Follow up on the delivery blocker", status: "blocked", assigneeId: project.owner,
   });
@@ -597,6 +626,7 @@ try {
   await page.goto(selectedPath + "?view=tree");
   const workTree = page.getByRole("region", { name: "Work tree", exact: true });
   await workTree.getByRole("button", { name: "#" + planTask.number + " " + planTask.title, exact: true }).waitFor();
+  await workTree.getByRole("button", { name: "#" + qaHierarchyTicket.number + " " + qaHierarchyTicket.title, exact: true }).waitFor();
   console.log("Priority Backlog, release-only milestones and full Work Tree passed");
 
   const dashboardGraph = await (await page.request.get(root, { headers: auth })).json();
@@ -607,7 +637,7 @@ try {
   });
   await dashboardPage.goto(origin + "/dashboard");
   await dashboardPage.getByRole("heading", { name: "Dashboard", exact: true }).waitFor();
-  const projectProgress = dashboardPage.getByRole("region", { name: "Project progress", exact: true });
+  const projectProgress = dashboardPage.getByRole("region", { name: "Project workspaces", exact: true });
   const progressbar = projectProgress.getByRole("progressbar", { name: refreshed.name + " completion", exact: true });
   await progressbar.waitFor();
   assert.equal(await progressbar.getAttribute("value"), String(dashboardGraph.progress.done));
@@ -622,7 +652,11 @@ try {
   await actionableLink("Deadlines and milestones", dashboardMilestone.title).waitFor();
   await actionableLink("Recent activity", dashboardMilestone.title).waitFor();
   assert.deepEqual(oldBugReads, []);
+  await projectProgress.getByRole("link", { name: "QA workspace for " + refreshed.name, exact: true }).click();
+  await dashboardPage.getByRole("heading", { name: "QA work", exact: true }).waitFor();
+  await dashboardPage.getByRole("link", { name: "Back to Dashboard", exact: true }).click();
   await assigned.click();
+  await dashboardPage.getByRole("heading", { name: "Engineering work", exact: true }).waitFor();
   await dashboardPage.getByRole("dialog").getByRole("heading", {
     name: "Work item #" + dashboardTicket.number, exact: true,
   }).waitFor();
@@ -685,7 +719,7 @@ try {
   await page.goto(fixturePath);
   const engineering = page.getByRole("group", { name: "Engineering", exact: true });
   const qa = page.getByRole("group", { name: "QA", exact: true });
-  await qa.getByRole("button", { name: "Work", exact: true }).click();
+  await qa.getByRole("button", { name: "QA work", exact: true }).click();
   await page.getByRole("button", { name: testingTask.title, exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: engineeringTask.title, exact: true }).count(), 0);
   const searchWork = page.getByRole("searchbox", { name: "Search work", exact: true });
@@ -833,8 +867,8 @@ try {
   await joining.getByLabel("Password").fill(credentials.password);
   await joining.locator('button[type="submit"]').click();
   await joining.getByRole("button", { name: "Accept project invitation", exact: true }).click();
-  await joining.waitForURL(fixturePath);
-  await joining.getByLabel("Kanban board").waitFor();
+  await joining.waitForURL(fixturePath + "?view=overview");
+  await joining.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
   assert.ok(await joining.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
 
   await joining.getByRole("button", { name: "Open navigation", exact: true }).click();
@@ -957,14 +991,12 @@ try {
     assert.equal(await draft.inputValue(), "Unsaved tab-return draft");
     assert.equal(await scrollArea.evaluate(area => area.scrollTop), savedPosition);
     await foregroundEditor.getByRole("button", { name: "Close dialog", exact: true }).click();
-    await foreground.getByRole("link", { name: "All projects", exact: true }).click();
-    await foreground.waitForURL("**/dashboard/projects");
+    await foreground.getByRole("link", { name: "Back to Dashboard", exact: true }).click();
+    await foreground.waitForURL(origin + "/dashboard");
     const globalNav = foreground.getByRole("navigation", { name: "Application navigation", exact: true });
     await globalNav.waitFor();
-    const dashboardLink = globalNav.getByRole("link", { name: "Dashboard", exact: true });
     const projectsLink = globalNav.getByRole("link", { name: "Projects", exact: true });
     assert.deepEqual(await globalNav.getByRole("link").allTextContents(), ["Dashboard", "Projects"]);
-    await dashboardLink.click();
     await foreground.getByRole("heading", { name: "Dashboard", exact: true }).waitFor();
     assert.equal(refreshes.filter(url => url === origin + "/squash/bugs").length, 0);
     await projectsLink.click();
@@ -975,7 +1007,7 @@ try {
     await foregroundEditor.getByRole("button", { name: "Close dialog", exact: true }).click();
     await foreground.getByRole("button", { name: "Discard draft", exact: true }).click();
     await foreground.getByRole("group", { name: "Engineering", exact: true })
-      .getByRole("button", { name: "Work", exact: true }).click();
+      .getByRole("button", { name: "Engineering work", exact: true }).click();
     await foreground.getByRole("button", { name: "Board sample ready 7", exact: true }).click();
     assert.equal(await draft.inputValue(), "Board sample ready 7");
     await foreground.close();
@@ -1007,7 +1039,9 @@ try {
     await settings.getByRole("button", { name: "Close dialog", exact: true }).click();
   }
 
-  await page.getByRole("link", { name: "All projects", exact: true }).click();
+  await page.getByRole("link", { name: "Back to Dashboard", exact: true }).click();
+  await page.getByRole("navigation", { name: "Application navigation", exact: true })
+    .getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
   await page.getByRole("button", { name: /new project/i }).click();
   const newFromDirectory = page.getByRole("dialog", { name: "Create project", exact: true });

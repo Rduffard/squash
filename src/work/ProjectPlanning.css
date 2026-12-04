@@ -143,8 +143,8 @@
 .wm-overview-date { color: var(--wm-muted); }
 
 .wm-overview-disciplines { display: grid; gap: 12px; padding: 12px 13px; }
-.wm-overview-disciplines > div { display: grid; grid-template-columns: minmax(70px, .65fr) minmax(0, 1fr); align-items: center; gap: 10px; }
-.wm-overview-disciplines strong { font-size: .8rem; }
+.wm-overview-disciplines > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 10px; }
+.wm-overview-disciplines .wm-plan-link { text-align: start; justify-self: start; }
 
 .wm-overview-empty {
   display: flex;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import "./Landing.css";
+import "../../styles/entry.css";
 
 export default function Landing() {
   const [demos, setDemos] = useState([]);
@@ -13,14 +13,13 @@ export default function Landing() {
     return () => controller.abort();
   }, []);
   return (
-    <main className="landing">
-      <h1 className="landing__title">Welcome to Squash 🐛</h1>
-      <p className="landing__subtitle">Your bug reporting app for devs & QA.</p>
-
-      <Link to="/login" className="landing__login-btn">
-        Log In
-      </Link>
-      {demos.map(demo => <Link key={demo.id} to={"/public/project/" + demo.id}>Explore {demo.name}</Link>)}
+    <main className="sq-entry">
+      <section className="sq-entry-card">
+        <span className="sq-wordmark"><i aria-hidden="true" />Squash</span>
+        <h1>Project workspace for Engineering and QA</h1>
+        <Link to="/login" className="sq-entry-primary">Enter</Link>
+        {demos.map(demo => <Link key={demo.id} to={"/public/project/" + demo.id}>Explore {demo.name}</Link>)}
+      </section>
     </main>
   );
 }
