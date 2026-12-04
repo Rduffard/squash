@@ -1002,6 +1002,7 @@ try {
     assert.equal(await showcase.getByRole("heading", { level: 3 }).count(), 1);
     assert.equal((await visitor.request.get(fixtureRoot + "/work")).status(), 401);
     await visitor.close();
+    await settings.getByRole("button", { name: "Close dialog", exact: true }).click();
   }
 
   await page.getByRole("link", { name: "All projects", exact: true }).click();
