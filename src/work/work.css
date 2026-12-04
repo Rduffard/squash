@@ -349,7 +349,7 @@
 @media (max-width: 760px) {
   .wm-filters .wm-search { flex-basis: 100%; }
   .wm-filters > :is(.wm-clear, .wm-show-archived) { flex: 0 1 auto; }
-  .wm-ticket-card .wm-item-title { min-height: 30px; }
+  .wm-ticket-card .wm-item-title { min-height: 44px; }
   .wm-ticket-card .wm-card-top { padding-right: 30px; }
   .wm-card-menu summary { width: 32px; height: 32px; }
   .wm-report-row { grid-template-columns: 67px minmax(0, 1fr); }
