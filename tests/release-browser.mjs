@@ -20,6 +20,29 @@ for (const mod of ["auth", "users", "squash"]) {
   app.use("/" + mod, require(resolve(backend, "src/modules", mod, "routes")));
 }
 const dist = await mkdtemp(resolve(tmpdir(), "squash-browser-"));
+const cardWithTitle = (page, title) => page.locator(".wm-card").filter({
+  has: page.getByRole("button", { name: title, exact: true }),
+});
+const openCardActions = async (page, title) => {
+  const actions = cardWithTitle(page, title).getByTitle("Ticket actions", { exact: true });
+  if (!await actions.evaluate(summary => summary.parentElement.open)) await actions.click();
+};
+function simulateTabReturn(page, elapsed) {
+  // Headless Chromium leaves both tabs visible. Deliver the same lifecycle events to the real page.
+  return page.evaluate(age => {
+    let hidden = true;
+    const wallClock = Date.now.bind(Date);
+    const monotonicClock = performance.now.bind(performance);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => hidden ? "hidden" : "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Date.now = () => wallClock() + age;
+    Object.defineProperty(performance, "now", { configurable: true, value: () => monotonicClock() + age });
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  }, elapsed);
+}
 app.use(express.static(dist));
 app.get(/^(?!\/(?:auth|users|squash)\b).*/, (_req, res) => res.sendFile(resolve(dist, "index.html")));
 app.use(require("celebrate").errors(), require(resolve(backend, "src/core/middleware/errorHandler")));
@@ -49,11 +72,14 @@ try {
   await page.getByLabel("Password").fill(credentials.password);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await page.getByRole("button", { name: "+ Project", exact: true }).click();
-  await page.getByLabel("Name", { exact: true }).fill("Disposable release check");
-  const createdProject = page.waitForResponse(response =>
-    response.url() === origin + "/squash/projects" && response.request().method() === "POST");
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
-  const project = await (await createdProject).json();
+  const createProjectDialog = page.getByRole("dialog", { name: "Create project", exact: true });
+  await createProjectDialog.getByLabel("Name", { exact: true }).fill("Disposable release check");
+  const [createdProject] = await Promise.all([
+    page.waitForResponse(response =>
+      response.url() === origin + "/squash/projects" && response.request().method() === "POST"),
+    createProjectDialog.getByRole("button", { name: "Create project", exact: true }).click(),
+  ]);
+  const project = await createdProject.json();
   const root = origin + "/squash/projects/" + project._id + "/work";
   const token = await page.evaluate(() => JSON.parse(localStorage.getItem("cw_auth")).token);
   const auth = { Authorization: "Bearer " + token };
@@ -194,6 +220,7 @@ try {
   await memberPage.getByRole("button", { name: "Refresh", exact: true }).click();
   await memberPage.getByRole("button", { name: assignedDraft.title, exact: true }).click();
   await memberTitle.fill("Retained edit");
+  await memberEditor.getByText("Scheduling and labels", { exact: true }).click();
   await memberEditor.getByLabel("Labels", { exact: true }).fill("unsaved-label");
   await revokeMember();
   await memberPage.getByText("Project unavailable", { exact: true }).waitFor({ timeout: 20000 });
@@ -264,8 +291,9 @@ try {
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   const blockedTitle = page.getByRole("button", { name: blocked.title, exact: true });
   const doneLane = page.locator('.wm-lane[data-status="done"]');
-  await blockedTitle.locator("..").getByTitle("Drag to move").dragTo(doneLane.getByRole("heading"));
+  await cardWithTitle(page, blocked.title).getByTitle("Drag to move").dragTo(doneLane.getByRole("heading"));
   await page.getByRole("alert").filter({ hasText: "Outstanding prerequisites" }).waitFor();
+  await openCardActions(page, blocked.title);
   const selector = page.getByLabel("Move " + blocked.title, { exact: true });
   assert.equal(await selector.inputValue(), "backlog");
   await selector.selectOption("done");
@@ -285,13 +313,14 @@ try {
   await dialog.waitFor({ state: "hidden" });
   const updated = await page.request.get(root + "/" + blocked.id, { headers: auth });
   assert.equal((await updated.json()).parentId, parent.id);
-  await page.getByRole("group", { name: "Engineering", exact: true }).getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("group", { name: "Engineering", exact: true }).getByRole("button", { name: "Work", exact: true }).click();
+  await page.getByRole("button", { name: "Board", exact: true }).click();
   await page.getByRole("button", { name: "+ New item", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Browser verification task");
   await page.getByRole("button", { name: "Create item", exact: true }).click();
   const ticket = page.getByRole("button", { name: "Browser verification task", exact: true });
   await ticket.waitFor();
-  const card = ticket.locator("..");
+  const card = page.locator(".wm-card").filter({ has: ticket });
   const progressLane = page.locator('.wm-lane[data-status="in_progress"]');
   await card.getByTitle("Drag to move").dragTo(progressLane.getByRole("heading"));
   await progressLane.getByRole("button", { name: "Browser verification task", exact: true }).waitFor();
@@ -311,7 +340,9 @@ try {
   }));
   assert.ok(mobileLayout.board <= mobileLayout.viewport);
   console.log("Mobile viewport, board and shell widths:", mobileLayout);
-  await mobile.locator(".wm-mobile-lane select").selectOption("in_progress");
+  const mobileLane = mobile.locator(".wm-mobile-lane select");
+  if (await mobileLane.isVisible()) await mobileLane.selectOption("in_progress");
+  await openCardActions(mobile, "Browser verification task");
   await mobile.getByLabel("Move Browser verification task", { exact: true }).selectOption("review");
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.locator('.wm-lane[data-status="review"]').getByRole("button", {
@@ -374,7 +405,7 @@ try {
   await page.goto(origin + "/dashboard/work/does-not-exist");
   await page.getByText("Project unavailable", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Kanban board").count(), 0);
-  await page.getByLabel("Project", { exact: true }).selectOption(project._id);
+  await page.getByRole("combobox", { name: "Project", exact: true }).selectOption(project._id);
   await page.waitForURL(selectedPath);
   await page.goBack();
   await page.getByText("Project unavailable", { exact: true }).waitFor();
@@ -409,6 +440,7 @@ try {
     failedMove = true;
     return route.fulfill({ status: 503, json: { message: "Fixture mutation failure" } });
   });
+  await openCardActions(page, "Saved in first context");
   await move.selectOption("in_progress");
   const moveAlert = page.getByRole("alert").filter({ hasText: "Fixture mutation failure" });
   await moveAlert.waitFor();
@@ -417,9 +449,10 @@ try {
   assert.equal((await nextGraph).status(), 200);
   assert.equal(await moveAlert.isVisible(), true);
   assert.equal(await move.inputValue(), "backlog");
+  await openCardActions(page, "Saved in first context");
   await move.selectOption("in_progress");
   await moveAlert.waitFor({ state: "hidden" });
-  await page.locator('.wm-lane[data-status="in_progress"]').getByLabel("Move Saved in first context", { exact: true }).waitFor();
+  await page.locator('.wm-lane[data-status="in_progress"]').getByRole("button", { name: "Saved in first context", exact: true }).waitFor();
 
   let failedRead = false;
   await page.route(root, route => {
@@ -499,9 +532,43 @@ try {
   await page.goto(fixturePath);
   const engineering = page.getByRole("group", { name: "Engineering", exact: true });
   const qa = page.getByRole("group", { name: "QA", exact: true });
-  await qa.getByRole("button", { name: "Testing Tasks", exact: true }).click();
+  await qa.getByRole("button", { name: "Work", exact: true }).click();
   await page.getByRole("button", { name: testingTask.title, exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: engineeringTask.title, exact: true }).count(), 0);
+  const searchWork = page.getByRole("searchbox", { name: "Search work", exact: true });
+  await searchWork.fill(testingTask.title);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const table = page.getByRole("table");
+  const testingRow = table.getByRole("row").filter({ hasText: testingTask.title });
+  await testingRow.waitFor();
+  assert.equal(await table.getByRole("columnheader").count(), 8);
+  assert.equal(await table.getByRole("row").count(), 2);
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByLabel("Kanban board", { exact: true }).waitFor();
+  assert.equal(await searchWork.inputValue(), testingTask.title);
+  await searchWork.fill("");
+
+  const engineeringFolder = engineering.getByRole("button", { name: "Engineering", exact: true });
+  const qaFolder = qa.getByRole("button", { name: "QA", exact: true });
+  await engineeringFolder.click();
+  assert.equal(await engineeringFolder.getAttribute("aria-expanded"), "false");
+  assert.equal(await qaFolder.getAttribute("aria-expanded"), "true");
+  const resizer = page.getByRole("button", { name: "Resize sidebar", exact: true });
+  await resizer.focus();
+  await page.keyboard.press("End");
+  const sized = await page.getByRole("complementary", { name: "Workspace explorer", exact: true }).boundingBox();
+  await page.getByRole("button", { name: "Collapse navigation", exact: true }).click();
+  await page.getByRole("button", { name: "Expand navigation", exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Expand navigation", exact: true }).click();
+  await engineeringFolder.waitFor();
+  assert.equal(await engineeringFolder.getAttribute("aria-expanded"), "false");
+  const persisted = await page.getByRole("complementary", { name: "Workspace explorer", exact: true }).boundingBox();
+  assert.ok(Math.abs(persisted.width - sized.width) <= 1);
+  await engineeringFolder.click();
+  await resizer.focus();
+  await page.keyboard.press("Home");
+
   await engineering.getByRole("button", { name: "Bugs", exact: true }).click();
   const openBug = () => page.getByRole("button", { name: defect.title, exact: true }).click();
   const transition = async (status, revision) => {
@@ -522,6 +589,7 @@ try {
 
   await mobile.setViewportSize({ width: 320, height: 844 });
   await mobile.goto(fixturePath);
+  await mobile.getByRole("button", { name: "Open navigation", exact: true }).click();
   await mobile.getByRole("group", { name: "QA", exact: true }).getByRole("button", { name: "Bug Validations", exact: true }).tap();
   await mobile.getByRole("button", { name: defect.title, exact: true }).tap();
   const mobileVerification = mobile.getByRole("dialog");
@@ -616,8 +684,8 @@ try {
   await joining.getByLabel("Kanban board").waitFor();
   assert.ok(await joining.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
 
-  await joining.goto(origin + "/dashboard/projects");
-  await joining.getByText("Shared", { exact: true }).waitFor();
+  await joining.getByRole("button", { name: "Open navigation", exact: true }).click();
+  assert.match(await joining.getByRole("combobox", { name: "Project", exact: true }).locator("option:checked").textContent(), /\(shared\)$/i);
 
   await page.goto(fixturePath + "?item=" + defect.id);
   await settings.getByRole("button", { name: "Discussion", exact: true }).click();
@@ -671,6 +739,83 @@ try {
     await ready.dispatchEvent("dragover", { dataTransfer: transfer, clientY: bounds.y + bounds.height - 3 });
     await page.waitForFunction(() => document.querySelector('[aria-label="Ready tickets"]').scrollTop > 0);
     await dragging.dispatchEvent("dragend", { dataTransfer: transfer });
+
+    const trustedOrigin = "https://squash.crossworldcreative.com";
+    const shared = await fetch(origin + "/auth/signin", {
+      method: "POST",
+      headers: { Origin: trustedOrigin, "Content-Type": "application/json" },
+      body: JSON.stringify(credentials),
+    });
+    assert.equal(shared.status, 200);
+    const cookie = shared.headers.get("set-cookie").split(";")[0];
+    const sessionUrl = origin + "/auth/session";
+    const graphUrl = fixtureRoot + "/work";
+    const foreground = await browser.newPage({ viewport: { width: 1440, height: 844 } });
+    await foreground.route(sessionUrl, async route => {
+      const result = await fetch(sessionUrl, { headers: { Origin: trustedOrigin, Cookie: cookie } });
+      await route.fulfill({ status: result.status, json: await result.json() });
+    });
+    await foreground.goto(fixturePath);
+    const foregroundBoard = foreground.getByLabel("Kanban board", { exact: true });
+    const filter = foreground.getByRole("searchbox", { name: "Search work", exact: true });
+    await filter.fill("Board sample");
+    const selection = foreground.getByRole("button", { name: "Board sample ready 7", exact: true });
+    await selection.click();
+    const foregroundEditor = foreground.getByRole("dialog");
+    const draft = foregroundEditor.getByLabel("Title", { exact: true });
+    await draft.fill("Unsaved tab-return draft");
+    const scrollArea = foreground.getByRole("region", { name: "Ready tickets", exact: true });
+    const savedPosition = await scrollArea.evaluate(area => {
+      area.scrollTop = area.scrollHeight / 2;
+      return area.scrollTop;
+    });
+    assert.ok(savedPosition > 0);
+    const boardNode = await foregroundBoard.elementHandle();
+    const refreshes = [];
+    foreground.on("request", request => {
+      if ([sessionUrl, projectList, graphUrl].includes(request.url())) refreshes.push(request.url());
+    });
+    await simulateTabReturn(foreground, 0);
+    await draft.evaluate(input => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(input.value)))));
+    assert.deepEqual(refreshes, []);
+    const resumeReads = Promise.withResolvers();
+    await foreground.route(graphUrl, async route => {
+      await resumeReads.promise;
+      await route.continue();
+    }, { times: 1 });
+    const sessionRenewed = foreground.waitForResponse(response => response.url() === sessionUrl);
+    const graphStarted = foreground.waitForRequest(request => request.url() === graphUrl);
+    const graphRefreshed = foreground.waitForResponse(response => response.url() === graphUrl && response.status() === 200);
+    try {
+      await simulateTabReturn(foreground, 35_000);
+      assert.equal((await sessionRenewed).status(), 200);
+      await graphStarted;
+      assert.equal(await foreground.getByText("Loading your workspace...", { exact: true }).count(), 0);
+      assert.ok(await boardNode.evaluate(node => node.isConnected));
+      assert.ok(await foregroundEditor.isVisible());
+      assert.equal(await draft.inputValue(), "Unsaved tab-return draft");
+    } finally {
+      resumeReads.resolve();
+    }
+    await graphRefreshed;
+    assert.deepEqual(refreshes.sort(), [sessionUrl, projectList, graphUrl].sort());
+    assert.equal(await foreground.getByRole("combobox", { name: "Project", exact: true }).inputValue(), fixtureId);
+    assert.equal(await filter.inputValue(), "Board sample");
+    assert.equal(await draft.inputValue(), "Unsaved tab-return draft");
+    assert.equal(await scrollArea.evaluate(area => area.scrollTop), savedPosition);
+    await foregroundEditor.getByRole("button", { name: "Close dialog", exact: true }).click();
+    await foreground.getByRole("link", { name: "Dashboard", exact: true }).click();
+    await foreground.getByRole("link", { name: "Work", exact: true }).click();
+    const projectPicker = foreground.getByRole("combobox", { name: "Project", exact: true });
+    await projectPicker.selectOption(fixtureId);
+    await foreground.getByRole("button", { name: "Recover draft", exact: true }).click();
+    assert.equal(await draft.inputValue(), "Unsaved tab-return draft");
+    await foregroundEditor.getByRole("button", { name: "Close dialog", exact: true }).click();
+    await foreground.getByRole("button", { name: "Discard draft", exact: true }).click();
+    await foreground.getByRole("button", { name: "Board sample ready 7", exact: true }).click();
+    assert.equal(await draft.inputValue(), "Board sample ready 7");
+    await foreground.close();
+    console.log("Tab return kept the board, selection, filter, scroll and draft visible during authenticated background refresh");
 
     await page.getByRole("button", { name: "Project settings", exact: true }).click();
     await settings.getByRole("button", { name: "Visibility", exact: true }).click();
