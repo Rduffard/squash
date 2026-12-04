@@ -39,7 +39,7 @@
 .sq-explorer-head { height: 66px; display: flex; justify-content: space-between; align-items: center; padding: 0 13px 0 17px; flex: none; }
 .sq-wordmark { display: inline-flex; align-items: center; gap: 9px; font-size: 1.35rem; font-weight: 760; letter-spacing: -.065em; line-height: 1; }
 .sq-wordmark i { display: block; width: 14px; height: 14px; border-radius: 5px 5px 5px 2px; transform: rotate(-18deg); background: var(--sq-orange); box-shadow: inset -4px -3px #d87238; }
-.sq-explorer-body { min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 0 10px 10px; overflow-y: auto; overflow-x: hidden; }
+.sq-explorer-body { min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 0 10px 10px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .sq-project-tools { margin: 0 3px 17px; display: flex; align-items: end; gap: 5px; }
 .sq-project-tools label { display: grid; flex: 1; gap: 6px; min-width: 0; }
 .sq-project-tools label > span { padding-left: 3px; color: var(--sq-rail-muted); font-size: .68rem; letter-spacing: .1em; font-weight: 700; text-transform: uppercase; }
@@ -94,7 +94,7 @@
   .sq-mobile-header .sq-wordmark { font-size: 1.17rem; }
   .sq-layout .sq-explorer, .sq-layout[data-collapsed=true] .sq-explorer { display: none; }
   .sq-layout[data-mobile-open=true] .sq-explorer { position: fixed; inset: 0 auto 0 0; display: flex; z-index: 11; width: min(320px, calc(100vw - 45px)); box-shadow: 8px 0 28px #0005; }
-  .sq-mobile-scrim { position: fixed; inset: 0; z-index: 10; display: block; background: #100d0aa8; }
+  .sq-mobile-scrim { position: fixed; inset: 0; z-index: 10; display: block; touch-action: none; background: #100d0aa8; }
   .sq-layout .sq-desktop-collapse, .sq-layout .sq-desktop-expand, .sq-resize { display: none; }
   .sq-folder-toggle, .sq-nav-link { min-height: 42px; }
 }

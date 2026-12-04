@@ -509,7 +509,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
   const legacyFormat = ["tasks", "qa-tasks"].includes(initialView) ? "list" :
     ["engineering-board", "qa-board"].includes(initialView) ? "board" : null;
   const preferredFormat = qaWorkspace ? qaFormat : engineeringFormat;
-  const format = legacyFormat && previousAlias !== initialView ? legacyFormat : preferredFormat === "list" ? "list" : "board";
+  const format = legacyFormat && (onViewChange || previousAlias !== initialView) ? legacyFormat : preferredFormat === "list" ? "list" : "board";
   function setView(next, replace = false) {
     setLocalView(next);
     onViewChange?.(next, replace);
@@ -518,7 +518,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
     if (qaWorkspace) setQAFormat(next);
     else setEngineeringFormat(next);
     if (legacyFormat) {
-      setPreviousAlias(initialView);
+      if (!onViewChange) setPreviousAlias(initialView);
       setView(view, true);
     }
   }
