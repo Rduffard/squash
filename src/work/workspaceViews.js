@@ -22,7 +22,5 @@ export const labels = Object.fromEntries(explorerGroups.flatMap(([group, links])
 ]));
 
 export function workspaceView(key) {
-  if (key === "engineering-board" || key === "tasks") return "engineering-work";
-  if (key === "qa-board" || key === "qa-tasks") return "qa-work";
   return Object.hasOwn(labels, key) ? key : "engineering-work";
 }

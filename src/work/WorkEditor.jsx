@@ -58,7 +58,7 @@ function WorkHistory({ detail, people, items }) {
   const fields = {
     title: "Title", description: "Description", type: "Type", status: "Status",
     priority: "Priority", assigneeId: "Assignee", parentId: "Parent",
-    qaBugId: "QA defect", prerequisiteIds: "Prerequisites", labels: "Labels", criteria: "Acceptance criteria",
+    prerequisiteIds: "Prerequisites", labels: "Labels", criteria: "Acceptance criteria",
     estimate: "Estimate", startDate: "Start date", dueDate: "Due date",
   };
   return <ol className="wm-history">

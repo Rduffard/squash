@@ -435,24 +435,17 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
   const [localView, setLocalView] = useState(() => workspaceView(initialView));
   const [engineeringFormat, setEngineeringFormat] = useWorkspacePreference("engineering-format", "board");
   const [qaFormat, setQAFormat] = useWorkspacePreference("qa-format", "board");
-  const [previousAlias, setPreviousAlias] = useState(null);
   const view = onViewChange ? workspaceView(initialView) : localView;
   const qaWorkspace = view === "qa-work";
-  const legacyFormat = ["tasks", "qa-tasks"].includes(initialView) ? "list" :
-    ["engineering-board", "qa-board"].includes(initialView) ? "board" : null;
   const preferredFormat = qaWorkspace ? qaFormat : engineeringFormat;
-  const format = legacyFormat && (onViewChange || previousAlias !== initialView) ? legacyFormat : preferredFormat === "list" ? "list" : "board";
-  function setView(next, replace = false) {
-    setLocalView(next);
-    onViewChange?.(next, replace);
+  const format = preferredFormat === "list" ? "list" : "board";
+  function setView(next) {
+    if (onViewChange) onViewChange(next);
+    else setLocalView(next);
   }
   function setFormat(next) {
     if (qaWorkspace) setQAFormat(next);
     else setEngineeringFormat(next);
-    if (legacyFormat) {
-      if (!onViewChange) setPreviousAlias(initialView);
-      setView(view, true);
-    }
   }
 
   const [localError, setLocalError] = useState("");
@@ -500,8 +493,8 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
             closeNavigation();
           }} />
       </label>}
-      <button type="button" className="sq-icon-button sq-project-add" title="New project" aria-label="+ Project"
-        disabled={!projects} onClick={() => { setAddingProject(true); closeNavigation(); }}><Plus size={16} aria-hidden="true" /></button>
+      {!projectCatalog && <button type="button" className="sq-icon-button sq-project-add" title="New project" aria-label="+ Project"
+        disabled={!projects} onClick={() => { setAddingProject(true); closeNavigation(); }}><Plus size={16} aria-hidden="true" /></button>}
     </div>}
     navigation={closeNavigation => project && <ProjectExplorer {...{ view, setView }}
       canManage={!project.role || project.role === "owner"} openSettings={() => setSettingsId(project._id)} onNavigate={closeNavigation} />}>

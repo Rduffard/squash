@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useMatch, useParams } from "react-router-dom";
+import { useCallback, useMemo, useState } from "react";
+import { Navigate, Route, Routes, useMatch } from "react-router-dom";
 import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayout.jsx";
 import Landing from "../../pages/Landing/Landing.jsx";
@@ -19,43 +19,12 @@ import ProtectedRoute from "../ProtectedRoute/ProtectedRoute.jsx";
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
 const emptyProjects = [];
 
-function ProjectRedirect() {
-  const { projectId } = useParams();
-  const { search, hash } = useLocation();
-  const query = new URLSearchParams(search);
-  if (!query.has("view")) query.set("view", "overview");
-  return <Navigate to={{ pathname: "/dashboard/work/" + encodeURIComponent(projectId), search: query.toString(), hash }} replace />;
-}
-
-function BugRedirect({ api }) {
-  const { bugId } = useParams();
-  const [result, setResult] = useState(null);
-  const current = result?.id === bugId ? result : null;
-  useEffect(() => {
-    const controller = new AbortController();
-    api("/squash/bugs", { signal: controller.signal }).then(bugs => {
-      if (controller.signal.aborted) return;
-      const bug = bugs.find(entry => entry._id === bugId);
-      setResult({ id: bugId, projectId: bug?.projectId });
-    }, () => {
-      if (!controller.signal.aborted) setResult({ id: bugId, error: true });
-    });
-    return () => controller.abort();
-  }, [api, bugId]);
-
-  if (!current) return <p className="wm wm-empty" role="status">Finding the ticket…</p>;
-  if (current.error) return <p className="wm wm-error" role="alert">The ticket link could not be opened. Reload to try again.</p>;
-  return <Navigate replace to={current.projectId
-    ? "/dashboard/work/" + encodeURIComponent(current.projectId) + "?view=bugs&item=" + encodeURIComponent(bugId)
-    : "/dashboard/work?view=bugs"} />;
-}
-
 function App() {
   const { accountId, getToken, isLoading } = useAuth();
   const api = useMemo(() => workApi(API_BASE, getToken), [getToken]);
   const onDashboard = Boolean(useMatch({ path: "/dashboard", end: true }));
   const onProjects = Boolean(useMatch({ path: "/dashboard/projects", end: true }));
-  const onWorkspace = Boolean(useMatch("/dashboard/work/:projectId?"));
+  const onWorkspace = Boolean(useMatch("/dashboard/work/:projectId"));
   const [catalog, setCatalog] = useState(null);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [summary, setSummary] = useState(null);
@@ -144,10 +113,7 @@ function App() {
           actorId={accountId} loading={dashboardLoading} refreshing={Boolean(projectsKey && currentSummary && currentSummary.projectsKey !== projectsKey)}
           loadError={[catalogError, projectsKey && currentSummary?.error].filter(Boolean).join(" ")} />} />
         <Route path="projects" element={<Projects api={api} {...{ projects }} loadError={catalogError} onCreated={syncProject} onRetry={invalidate} />} />
-        <Route path="projects/:projectId" element={<ProjectRedirect />} />
-        <Route path="bugs" element={<Navigate to="/dashboard/work?view=bugs" replace />} />
-        <Route path="bugs/:bugId" element={<BugRedirect key={accountId} api={api} />} />
-        <Route path="work/:projectId?" element={<WorkPage api={api} projectCatalog={projectCatalog} onProjectsChanged={syncProject} />} />
+        <Route path="work/:projectId" element={<WorkPage api={api} projectCatalog={projectCatalog} onProjectsChanged={syncProject} />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>

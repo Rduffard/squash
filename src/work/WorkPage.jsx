@@ -8,13 +8,13 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
 
-  function changeView(view, replace) {
+  function changeView(view) {
     setSearch(previous => {
       const next = new URLSearchParams(previous);
       next.set("view", view);
-      if (!replace) next.delete("item");
+      next.delete("item");
       return next;
-    }, { replace, preventScrollReset: true });
+    }, { preventScrollReset: true });
   }
 
   function changeProject(id) {

@@ -13,15 +13,11 @@ React, Vite and React Router use the existing Squash API. The signed-in applicat
 | `/dashboard` | Global dashboard and the Crossworld sign-in handoff destination |
 | `/dashboard/projects` | Project directory |
 | `/dashboard/work/:projectId` | Project workspace. The `view` query selects a destination and `item` opens a ticket. |
-| `/dashboard/projects/:projectId` | Compatibility link to the same workspace, defaulting to Overview |
-| `/dashboard/work` | Compatibility workspace entry for older links |
-| `/dashboard/bugs` | Engineering Bugs in the default accessible workspace |
-| `/dashboard/bugs/:bugId` | Permission-checked lookup of an existing bug and redirect to its ticket drawer |
 | `/invite#…` and `/public/project/:projectId` | Invitation acceptance and public project demonstration |
 
-Existing `engineering-board`, `tasks`, `qa-board` and `qa-tasks` view links select the corresponding presentation within Work. Browser sign-in retains the requested local path, query and fragment.
+Browser sign-in retains the requested local path, query and fragment.
 
-**Objective** is the display name for the existing `epic` API type. Existing `story` tickets appear as Task and are included in its type filter. The editor keeps `Task (legacy Story hierarchy)` available when a ticket needs the existing Story parent rules. Sprint remains a separate time-based planning group. The package exports the shared Work Management component and authenticated API client for integrations.
+The ticket types are Release, Milestone, Objective, Task, Subtask and Bug. Objectives group work, Tasks can contain Tasks and Bugs, and Subtasks require a Task or Bug parent. The package exports the shared Work Management component and authenticated API client for integrations.
 
 ## Local development and release
 

@@ -4,7 +4,7 @@ import WorkspaceLayout from "../../../work/WorkspaceLayout.jsx";
 import DashboardNavigation, { AccountControls } from "./DashboardNavigation.jsx";
 
 export default function DashboardLayout() {
-  const projectWorkspace = useMatch("/dashboard/work/:projectId?");
+  const projectWorkspace = useMatch("/dashboard/work/:projectId");
   const draftState = useState({});
   if (projectWorkspace) return <Outlet context={draftState} />;
 
