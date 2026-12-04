@@ -958,7 +958,9 @@ try {
     assert.equal(await scrollArea.evaluate(area => area.scrollTop), savedPosition);
     await foregroundEditor.getByRole("button", { name: "Close dialog", exact: true }).click();
     await foreground.getByRole("link", { name: "All projects", exact: true }).click();
+    await foreground.waitForURL("**/dashboard/projects");
     const globalNav = foreground.getByRole("navigation", { name: "Application navigation", exact: true });
+    await globalNav.waitFor();
     const dashboardLink = globalNav.getByRole("link", { name: "Dashboard", exact: true });
     const projectsLink = globalNav.getByRole("link", { name: "Projects", exact: true });
     assert.deepEqual(await globalNav.getByRole("link").allTextContents(), ["Dashboard", "Projects"]);
