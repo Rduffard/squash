@@ -34,14 +34,7 @@ export default function Sidebar() {
          >
            Work
          </NavLink>
-         <NavLink
-           to="/dashboard/bugs"
-          className={({ isActive }) =>
-            "sidebar__link" + (isActive ? " sidebar__link_active" : "")
-          }
-        >
-          Bugs
-        </NavLink>
+
       </nav>
     </aside>
   );

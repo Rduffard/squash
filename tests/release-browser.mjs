@@ -285,7 +285,7 @@ try {
   await dialog.waitFor({ state: "hidden" });
   const updated = await page.request.get(root + "/" + blocked.id, { headers: auth });
   assert.equal((await updated.json()).parentId, parent.id);
-  await page.getByRole("button", { name: "Kanban", exact: true }).click();
+  await page.getByRole("group", { name: "Engineering", exact: true }).getByRole("button", { name: "Board", exact: true }).click();
   await page.getByRole("button", { name: "+ New item", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Browser verification task");
   await page.getByRole("button", { name: "Create item", exact: true }).click();
@@ -359,26 +359,16 @@ try {
   await page.route("https://api.github.com/**", route => route.abort());
   const overviewPath = origin + "/dashboard/projects/" + project._id;
   await page.goto(overviewPath);
-  await page.getByRole("button", { name: "Edit GitHub Repo" }).click();
-  await page.getByLabel("Repo (owner/repo)", { exact: true }).fill("");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByRole("button", { name: "Link GitHub Repo", exact: true }).waitFor();
-  await page.reload();
-  await page.getByRole("button", { name: "Link GitHub Repo", exact: true }).waitFor();
-  await page.getByText("No repo linked yet.", { exact: false }).waitFor();
+  await page.getByRole("link", { name: "GitHub repository", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Project details", exact: true }).click();
+  await page.getByLabel("GitHub repository", { exact: true }).fill("");
+  await page.getByRole("button", { name: "Save project", exact: true }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal((await (await page.request.get(projectPath, { headers: auth })).json()).repoFullName, undefined);
   assert.equal((await page.request.patch(projectPath, {
     headers: memberAuth, data: { repoFullName: null },
   })).status(), 404);
-
-  const bugPath = origin + "/squash/bugs";
-  const defect = { projectId: project._id, title: "Assignment fixture", priority: "medium" };
-  assert.equal((await page.request.post(bugPath, {
-    headers: auth, data: { ...defect, assignee: "000000000000000000000001" },
-  })).status(), 400);
-  const assigned = await page.request.post(bugPath, { headers: auth, data: { ...defect, assignee: project.owner } });
-  assert.equal(assigned.status(), 201);
-  assert.equal((await assigned.json()).assigneeName, "Browser Owner");
-  assert.equal((await page.request.post(bugPath, { headers: auth, data: { ...defect, assignee: null } })).status(), 201);
 
   const selectedPath = origin + "/dashboard/work/" + project._id;
   await page.goto(origin + "/dashboard/work/does-not-exist");
@@ -441,19 +431,6 @@ try {
   await page.getByRole("alert").filter({ hasText: "Fixture read failure" }).waitFor();
   await page.getByRole("alert").filter({ hasText: "Fixture read failure" }).waitFor({ state: "hidden", timeout: 15000 });
 
-  const projectBugs = bugPath + "?projectId=" + project._id;
-  let failedQA = false;
-  await page.route(projectBugs, route => {
-    if (failedQA) return route.continue();
-    failedQA = true;
-    return route.fulfill({ status: 503, json: { message: "Fixture QA read failure" } });
-  });
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  const qaAlert = page.getByRole("alert").filter({ hasText: "Fixture QA read failure" });
-  await qaAlert.waitFor();
-  assert.ok(await page.getByLabel("Kanban board").isVisible());
-  await qaAlert.waitFor({ state: "hidden", timeout: 15000 });
-
   const projectList = origin + "/squash/projects";
   let listFailed = false;
   await page.route(projectList, route => {
@@ -501,122 +478,83 @@ try {
     await mobile.getByRole("heading", { name: refreshed.name, exact: true }).waitFor();
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
     await mobile.goto(origin + "/dashboard/bugs");
-    const defectsTable = mobile.getByRole("region", { name: "Defects table" });
-    await defectsTable.waitFor();
-    await defectsTable.focus();
-    await mobile.keyboard.press("ArrowRight");
-    await defectsTable.evaluate(el => {
-      if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
-    });
+    await mobile.getByRole("region", { name: "Tickets", exact: true }).waitFor();
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   }
 
-  const policyProject = await page.request.post(projectList, { headers: auth, data: { name: "Disposable policy project" } });
-  assert.equal(policyProject.status(), 201);
-  const policyProjectId = (await policyProject.json())._id;
-  const policyPath = origin + "/dashboard/work/" + policyProjectId;
-  const policyRoot = projectList + "/" + policyProjectId;
+  const fixture = await page.request.post(projectList, { headers: auth, data: { name: "Disposable QA project" } });
+  assert.equal(fixture.status(), 201);
+  const fixtureId = (await fixture.json())._id;
+  const policyPath = origin + "/dashboard/work/" + fixtureId;
+  const policyRoot = projectList + "/" + fixtureId;
+  const addTicket = async data => {
+    const response = await page.request.post(policyRoot + "/work", { headers: auth, data });
+    assert.equal(response.status(), 201, await response.text());
+    return response.json();
+  };
+  const engineeringTask = await addTicket({ title: "Implement fixture", status: "done" });
+  const testingTask = await addTicket({ title: "Test fixture", discipline: "qa", status: "ready", prerequisiteIds: [engineeringTask.id] });
+  const defect = await addTicket({ title: "CSV export drops a column", type: "bug", testingTaskId: testingTask.id });
   await page.goto(policyPath);
-  await page.getByRole("button", { name: "Project settings", exact: true }).click();
-  await settings.getByRole("button", { name: "Verification", exact: true }).click();
-  await settings.getByLabel("Preset").selectOption("autonomous");
-  assert.equal(await settings.getByLabel("Verification requirement").inputValue(), "self_permitted");
-  assert.equal(await settings.getByLabel("Acceptance requirement").inputValue(), "automatic");
-  await settings.getByRole("button", { name: "Save verification policy" }).click();
-  await settings.getByText("Verification policy saved.").waitFor();
-  await settings.getByRole("button", { name: "Close dialog" }).click();
-  const itemResponse = await page.request.post(policyRoot + "/work", { headers: auth, data: {
-    title: "Verify on a narrow screen", status: "review", criteria: [{ text: "The verification dialog fits", done: false }],
-  } });
-  assert.equal(itemResponse.status(), 201);
-  const policyItem = await itemResponse.json();
+  const engineering = page.getByRole("group", { name: "Engineering", exact: true });
+  const qa = page.getByRole("group", { name: "QA", exact: true });
+  await qa.getByRole("button", { name: "Testing Tasks", exact: true }).click();
+  await page.getByRole("button", { name: testingTask.title, exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: engineeringTask.title, exact: true }).count(), 0);
+  await engineering.getByRole("button", { name: "Bugs", exact: true }).click();
+  const openBug = () => page.getByRole("button", { name: defect.title, exact: true }).click();
+  const transition = async (status, revision) => {
+    await settings.getByLabel("Status", { exact: true }).selectOption(status);
+    if (revision) {
+      await settings.getByLabel("Implementation revision", { exact: true }).fill(revision);
+      await settings.getByLabel("Implementation evidence", { exact: true }).fill("Corrected the export and reran its regression test.");
+    }
+    await settings.getByRole("button", { name: "Save changes", exact: true }).click();
+    await settings.waitFor({ state: "hidden" });
+  };
+  await openBug();
+  await transition("ready");
+  await openBug();
+  await transition("in_progress");
+  await openBug();
+  await transition("review", "first-revision");
+
   await mobile.setViewportSize({ width: 320, height: 844 });
   await mobile.goto(policyPath);
-  await mobile.getByRole("button", { name: policyItem.title, exact: true }).tap();
-  const verificationDialog = mobile.getByRole("dialog");
-  await verificationDialog.getByRole("button", { name: "Verification", exact: true }).tap();
-  await verificationDialog.getByLabel("Tested revision").fill("disposable-browser-pair");
-  await verificationDialog.getByLabel("Functional result").selectOption("pass");
-  await verificationDialog.getByLabel("Functional evidence").fill("Checked the verification form at 320 CSS pixels");
-  const criterion = verificationDialog.locator("fieldset").filter({ hasText: "The verification dialog fits" });
-  await criterion.getByRole("combobox").selectOption("pass");
-  await criterion.getByRole("textbox").fill("Dialog width matches the viewport");
-  assert.ok(await verificationDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  await verificationDialog.getByRole("button", { name: "Record verification" }).tap();
-  await verificationDialog.getByText(/Self-verification.*disposable-browser-pair/).waitFor();
-  const completed = await (await mobile.request.get(policyRoot + "/work/" + policyItem.id, { headers: auth })).json();
-  assert.equal(completed.status, "done");
-  assert.equal(completed.verification.method, "self_verification");
+  await mobile.getByRole("group", { name: "QA", exact: true }).getByRole("button", { name: "Bug Validations", exact: true }).tap();
+  await mobile.getByRole("button", { name: defect.title, exact: true }).tap();
+  const mobileVerification = mobile.getByRole("dialog");
+  await mobileVerification.getByLabel("Status", { exact: true }).selectOption("in_qa");
+  await mobileVerification.getByRole("button", { name: "Save changes", exact: true }).tap();
+  await mobileVerification.waitFor({ state: "hidden" });
+  await mobile.getByRole("button", { name: defect.title, exact: true }).tap();
+  await mobileVerification.getByRole("button", { name: "Verification", exact: true }).tap();
+  await mobileVerification.getByLabel("QA evidence", { exact: true }).fill("The export still drops the final column.");
+  await mobileVerification.getByLabel("Result", { exact: true }).selectOption("fail");
+  assert.ok(await mobileVerification.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await mobileVerification.getByRole("button", { name: "Record verification", exact: true }).tap();
+  await mobileVerification.getByText(/Failed.*first-revision/).waitFor();
+  await mobileVerification.getByRole("button", { name: "Close dialog" }).tap();
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
 
-  await page.goto(policyPath);
-  await page.getByRole("button", { name: "Project settings", exact: true }).click();
-  await settings.getByRole("button", { name: "Workflow templates", exact: true }).click();
-  await settings.getByLabel("Workflow name").fill("feature");
-  const fields = settings.locator("fieldset");
-  for (const [index, title] of ["Build the browser feature", "Check the browser feature"].entries()) {
-    await fields.nth(index).getByLabel("Assignment title").fill(title);
-    await fields.nth(index).getByRole("combobox").first().selectOption(project.owner);
-  }
-  await settings.getByRole("button", { name: "Save workflow template" }).click();
-  await settings.getByText("Workflow template saved.").waitFor();
-  await settings.getByRole("button", { name: "Close dialog" }).click();
-  const featureResponse = await page.request.post(policyRoot + "/work", {
-    headers: auth, data: { title: "Feature with separate assignments", type: "story" },
-  });
-  assert.equal(featureResponse.status(), 201);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await page.getByRole("button", { name: "Feature with separate assignments", exact: true }).click();
+  await openBug();
+  await transition("in_progress");
+  await openBug();
+  await transition("review", "second-revision");
+  await qa.getByRole("button", { name: "Bug Validations", exact: true }).click();
+  await openBug();
+  await transition("in_qa");
+  await openBug();
   await settings.getByRole("button", { name: "Verification", exact: true }).click();
-  await settings.getByLabel("Workflow template").selectOption("feature");
-  await settings.getByRole("button", { name: "Create Engineering and QA assignments" }).click();
-  await settings.getByText(/Build the browser feature/).waitFor();
+  await settings.getByLabel("QA evidence", { exact: true }).fill("The export includes all columns.");
+  await settings.getByRole("button", { name: "Record verification", exact: true }).click();
+  await settings.getByText(/Passed.*second-revision/).waitFor();
+  await settings.getByText(/Failed.*first-revision/).waitFor();
   await settings.getByRole("button", { name: "Close dialog" }).click();
-  await page.getByRole("button", { name: "Build the browser feature", exact: true }).click();
-  await settings.getByRole("button", { name: "Verification", exact: true }).click();
-  await settings.getByRole("button", { name: "Claim assignment", exact: true }).click();
-  await settings.getByLabel("Delivered revision").fill("browser-workflow-revision");
-  await settings.getByLabel("Implementation and developer test evidence").fill("Browser workflow fixture delivered");
-  await settings.getByRole("button", { name: "Deliver Engineering work", exact: true }).click();
-  await settings.getByRole("button", { name: "History", exact: true }).click();
-  await settings.getByText(/browser-workflow-revision/).waitFor();
-  const eligible = await (await page.request.get(policyRoot + "/work/eligible", { headers: auth })).json();
-  assert.deepEqual(eligible.map(item => item.workflow.kind), ["qa"]);
-
-  const standalone = await page.request.post(origin + "/squash/bugs", { headers: auth, data: {
-    projectId: policyProjectId, title: "Standalone QA browser fixture",
-  } });
-  assert.equal(standalone.status(), 201);
-  const standaloneBug = await standalone.json();
-  const qualityPath = origin + "/squash/bugs/" + standaloneBug._id + "/quality";
-  await page.goto(origin + "/dashboard/bugs/" + standaloneBug._id);
-  await page.getByRole("button", { name: "Activity", exact: true }).click();
-  await page.getByRole("heading", { name: "QA activity" }).waitFor();
-  const decision = page.getByLabel("QA transition");
-  await decision.selectOption("accepted");
-  const raceWinner = await page.request.patch(qualityPath, { headers: auth, data: {
-    state: "accepted", severity: "major", priority: "medium", revision: 0,
-  } });
-  assert.equal(raceWinner.status(), 200);
-  await page.getByRole("button", { name: "Save QA decision", exact: true }).click();
-  await page.getByRole("alert").filter({ hasText: "latest QA state is loading" }).waitFor();
-  await decision.selectOption("assigned");
-  for (const state of ["assigned", "correction", "retest", "verified", "closed"]) {
-    await decision.selectOption(state);
-    if (state === "verified") {
-      await page.getByLabel("Tested revision").fill("standalone-retest-revision");
-      await page.getByLabel("QA evidence or reason").fill("Observed the expected behavior after correction");
-    }
-    const mutation = page.waitForResponse(response => response.url() === qualityPath && response.request().method() === "PATCH");
-    await page.getByRole("button", { name: "Save QA decision", exact: true }).click();
-    assert.equal((await mutation).status(), 200);
-    await page.getByText("QA workflow updated.", { exact: true }).waitFor();
-  }
-  const history = page.getByRole("list", { name: "Quality history" });
-  await history.getByText("Self-verification", { exact: true }).waitFor();
-  await history.getByText("Tested revision standalone-retest-revision", { exact: true }).waitFor();
-  const assignmentLink = policyPath + "?item=" + eligible[0].id;
-  await mobile.goto(assignmentLink);
-  await mobile.getByRole("dialog").getByRole("heading", { name: "Work item #" + eligible[0].number }).waitFor();
+  const results = await (await page.request.get(policyRoot + "/work", { headers: auth })).json();
+  assert.equal(results.items.find(item => item.id === defect.id).status, "done");
+  assert.equal(results.items.length, 3);
 
   const draftResponse = await page.request.post(policyRoot + "/work", {
     headers: auth, data: { title: "Disposable lifecycle ticket", description: "Clone fixture" },
@@ -680,23 +618,17 @@ try {
   await joining.goto(origin + "/dashboard/projects");
   await joining.getByText("Shared", { exact: true }).waitFor();
 
-  const note = await page.request.post(origin + "/squash/comments", { headers: auth, data: {
-    bugId: standaloneBug._id, text: "Evidence migration fixture", attachments: ["https://example.com/evidence.txt"],
-  } });
-  assert.equal(note.status(), 201);
-  await page.goto(origin + "/dashboard/bugs/" + standaloneBug._id);
-  await page.getByRole("button", { name: "Evidence", exact: true }).click();
-  await page.getByRole("link", { name: "Open legacy external evidence" }).waitFor();
-  await page.getByLabel("Upload a protected copy").setInputFiles({
-    name: "migration-fixture.txt", mimeType: "text/plain", buffer: Buffer.from("Evidence fixture content"),
+  await page.goto(policyPath + "?item=" + defect.id);
+  await settings.getByRole("button", { name: "Discussion", exact: true }).click();
+  const upload = page.waitForResponse(response => response.url().endsWith(defect.id + "/attachments") && response.request().method() === "POST");
+  await settings.locator('input[type="file"]').setInputFiles({
+    name: "browser-evidence.txt", mimeType: "text/plain", buffer: Buffer.from("Evidence fixture content"),
   });
-  await page.getByRole("button", { name: "Save protected evidence", exact: true }).click();
-  const protectedButton = page.getByRole("button", { name: "Download migration-fixture.txt", exact: true });
-  await protectedButton.waitFor();
-  assert.equal(await page.getByRole("link", { name: "Open legacy external evidence" }).count(), 0);
+  assert.equal((await upload).status(), 201);
+  const attachment = settings.getByRole("button", { name: "browser-evidence.txt", exact: true });
   const downloadPromise = page.waitForEvent("download");
-  await protectedButton.click();
-  assert.equal((await downloadPromise).suggestedFilename(), "migration-fixture.txt");
+  await attachment.click();
+  assert.equal((await downloadPromise).suggestedFilename(), "browser-evidence.txt");
   await joining.close();
 
   {

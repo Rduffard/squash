@@ -30,7 +30,7 @@ API design, and external API integration.
 ### 🐞 Bugs / Defects
 
 - Create bugs tied to specific projects
-- Status workflow: `open`, `in_progress`, `resolved`, `closed`
+- Bug lifecycle runs from Open / Triage through development, QA and closure.
 - Priority levels: `low`, `medium`, `high`, `critical`
 - Real-time dashboard statistics
 
@@ -217,7 +217,7 @@ but designed with scalable SaaS architecture in mind.
 
 ## Work Management
 
-Open **Work** from the dashboard or **Manage work** on a project. The Kanban and Work Tree use the same work API under `/squash/projects/:projectId/work`. Existing QA defects stay in the Defects view and can be linked to a work bug.
+Open **Work** from the dashboard or **Manage work** on a project. The Kanban and Work Tree use the same work API under `/squash/projects/:projectId/work`. Engineering and QA use the same tickets. Report and link bugs from a testing task, then follow the same bug through development and QA. Test Cases and Test Executions remain roadmap items.
 
 This repository exports the shared Work Management component and its API client through package exports. Ops pins a source revision in its lockfile and supplies the Crossworld API URL and the signed-in user’s bearer token. When the shared frontend changes, update the Ops dependency to the new Squash commit and publish an Ops release.
 

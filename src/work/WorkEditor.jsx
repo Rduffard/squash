@@ -1,6 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import WorkVerification from "./WorkVerification.jsx";
-import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
+import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
 
 export function Select({ options, placeholder, ...props }) {
   return <select {...props}>
@@ -36,7 +35,7 @@ function formatDate(value) {
 }
 
 function WorkHistory({ detail, people, items }) {
-  const titles = { ...statuses, ...types, ...priorities };
+  const titles = { ...statuses, ...(detail.type === "bug" && bugStatuses), ...types, ...priorities };
   function display(value) {
     if (value == null || value === "") return "None";
     if (Array.isArray(value)) return value.map(display).join(", ") || "None";
@@ -52,7 +51,7 @@ function WorkHistory({ detail, people, items }) {
   return <ol className="wm-history">
     {[...detail.activity].reverse().map((entry, index) =>
       <li key={entry.at + index}>
-        <strong>{people[entry.actorId] || "Project member"}</strong>
+        <strong>{people[entry.actorId] || entry.actorId || "System"}</strong>
         {" "}{({ created: "created this item", updated: "edited this item",
           commented: "added a comment", attached: "added an attachment",
           revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
@@ -62,17 +61,20 @@ function WorkHistory({ detail, people, items }) {
           claimed: "claimed this assignment",
           delivered: "delivered Engineering work",
           correction_requested: "requested a correction",
-          verification_recorded: entry.method === "independent_qa" ? "recorded independent QA" : "recorded self-verification",
+          verification_recorded: ({ independent_qa: "recorded independent QA", self_verification: "recorded self-verification", qa_review: "recorded QA evidence" })[entry.method],
           verification_invalidated: "invalidated current verification",
           accepted: entry.method === "automatic" ? "triggered automatic acceptance" : "accepted this work as owner",
+          implementation_recorded: "recorded implementation evidence", bug_closed: "closed this bug",
+          bug_reopened: "returned this bug to Ready for Dev", architecture_migrated: "migrated this ticket to ordinary work",
           revalidated: "revalidated this item" })[entry.type]}
         <time dateTime={entry.at}>{formatDate(entry.at)}</time>
-        {entry.type === "delivered" && <p>{entry.testedRevision} &middot; {entry.evidence}</p>}
+        {["delivered", "implementation_recorded"].includes(entry.type) && <p>{entry.testedRevision || entry.revision} &middot; {entry.evidence}</p>}
+        {entry.reason && <p>{entry.reason}</p>}
         {entry.type === "verification_recorded" && <>
           <p>{entry.outcome === "pass" ? "Passed" : "Failed"} ? {entry.testedRevision}</p>
           <p>{entry.evidence}</p>
           {entry.automatedEvidence && <p>Automated test evidence ? {entry.automatedEvidence}</p>}
-          <ul>{entry.criteria.map((criterion, index) => <li key={index}>
+          <ul>{entry.criteria?.map((criterion, index) => <li key={index}>
             {criterion.text} ? {criterion.result} ? {criterion.evidence}
           </li>)}</ul>
         </>}
@@ -82,13 +84,14 @@ function WorkHistory({ detail, people, items }) {
   </ol>;
 }
 
-export default function WorkEditor({ selection, model, defects, api, root, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onClose, onDismiss = onClose, onChanged }) {
+export default function WorkEditor({ selection, model, api, root, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onClose, onDismiss = onClose, onChanged }) {
   const { id } = selection;
   const baseline = useRef({ draft: draftFor(selection), labels: (selection.labels || []).join(", ") });
   const [draft, setDraft] = useState(() => recovered?.draft || draftFor(selection));
   const [validatingRecovered, setValidatingRecovered] = useState(Boolean(recovered));
   const [detail, setDetail] = useState(null);
   const [confirmNumber, setConfirmNumber] = useState("");
+  const [resultOperation, setResultOperation] = useState(null);
   const [copied, setCopied] = useState(false);
   const cloneOperation = useRef(null);
   const [detailError, setDetailError] = useState("");
@@ -177,10 +180,16 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
   }
   const people = optionMap(model.people, person => person.name);
   const others = model.items.filter(item => item.id !== id);
-  const parents = others.filter(item => parentTypes[draft.type].includes(item.type));
+  const parents = others.filter(item => !item.archivedAt && parentTypes[draft.type].includes(item.type));
   const current = model.items.find(item => item.id === id);
   const archivedAt = Object.hasOwn(detail || {}, "archivedAt") ? detail.archivedAt : current?.archivedAt;
   const readOnly = Boolean(projectArchived || archivedAt || (model.role !== "owner" && selection.editable === false));
+  const bug = draft.type === "bug";
+  const qaBug = bug && id && model.role === "qa";
+  const implementation = detail?.activity.findLast(entry => entry.type === "implementation_recorded");
+  const canVerify = detail && !projectArchived && !archivedAt && ["owner", "qa"].includes(model.role) &&
+    (detail.type === "bug" ? (detail.status === "in_qa" && implementation) : detail.discipline === "qa" &&
+      (model.role === "owner" || detail.assigneeId === model.actorId));
   const canContribute = !projectArchived && !archivedAt && model.role !== "viewer";
   const ticketLink = id && "/dashboard/work/" + root.split("/")[3] + "?item=" + encodeURIComponent(id);
   const graphRevision = model.revision;
@@ -227,6 +236,19 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
     run(async () => {
       if (validatingRecovered) await validateRecovery();
       const payload = { ...draft, labels: [...new Set(labels.split(",").map(s => s.trim()).filter(Boolean))] };
+      if (!bug) {
+        for (const key of ["severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "implementationRevision", "implementationEvidence"]) delete payload[key];
+      }
+      if (bug && !(current?.status === "in_progress" && draft.status === "review")) {
+        delete payload.implementationRevision;
+        delete payload.implementationEvidence;
+      }
+      if (qaBug) {
+        if (draft.status === selection.status) delete payload.status;
+        for (const key of Object.keys(payload)) {
+          if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason"].includes(key)) delete payload[key];
+        }
+      }
       if (!id) {
         const operation = { id: crypto.randomUUID(), startedAt: Date.now(), payload };
         remember(operation);
@@ -283,7 +305,7 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
 
   return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} onClose={() => { if (!saving.current) onDismiss(); }} wide>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
-      {[["details", "Details"], ["discussion", "Discussion"], ...(model.policy?.revision ? [["verification", "Verification"]] : []), ["history", "History"]].map(([key, name]) =>
+      {[["details", "Details"], ["discussion", "Discussion"], ...(selection.type === "bug" || selection.discipline === "qa" ? [["verification", "Verification"]] : []), ["history", "History"]].map(([key, name]) =>
         <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{name}</button>)}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
@@ -294,12 +316,11 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
       {!!current.revalidationIds?.length && <>
         <span>Revalidation required ({[...new Set([...current.revalidationIds, ...current.waitingOn])]
           .map(key => others.find(item => item.id === key)?.title || key).join(", ")})</span>
-        {model.policy?.revision && <span>Once prerequisites are complete, move this item to Review and record fresh verification.</span>}
-        {!model.policy?.revision && <button type="button" disabled={busy || current.waitingOn.length > 0} onClick={() => run(async () => {
+        <button type="button" disabled={busy || current.waitingOn.length > 0} onClick={() => run(async () => {
           await api(root + "/" + id, { method: "PATCH", body: { version: current.version, revalidate: true } });
           onChanged();
           onClose();
-        })}>Revalidate</button>}
+        })}>Revalidate</button>
       </>}
     </div>}
     {recovered && <p role="status">Draft recovered. Review your changes before submitting.</p>}
@@ -323,10 +344,24 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
         })}>Copy link</button>
         {copied && <span role="status">Link copied.</span>}
       </div>
+      {onReportBug && <div className="wm-actions"><button type="button" onClick={onReportBug}>Report linked bug</button></div>}
+      {id && current?.discipline === "qa" && others.some(item => item.testingTaskId === id) && <div>
+        <strong>Bugs found in this task</strong>
+        <ul>{others.filter(item => item.testingTaskId === id).map(item => <li key={item.id}>
+          <a href={ticketLink.split("?")[0] + "?item=" + item.id}>{itemLabel(item)}</a> ? {bugStatuses[item.status]}
+        </li>)}</ul>
+      </div>}
       {readOnly && <>
         <strong>{current?.title || selection.title}</strong>
         <p>{archivedAt ? "Archived work item" : "Read-only work item"}</p>
         <p>{current?.description || selection.description}</p>
+        {bug && <dl>
+          <dt>Status</dt><dd>{bugStatuses[current?.status || draft.status]}</dd>
+          {draft.severity && <><dt>Severity</dt><dd>{severity[draft.severity]}</dd></>}
+          {draft.reproduction && <><dt>Reproduction steps</dt><dd>{draft.reproduction}</dd></>}
+          {draft.expected && <><dt>Expected result</dt><dd>{draft.expected}</dd></>}
+          {draft.actual && <><dt>Actual result</dt><dd>{draft.actual}</dd></>}
+        </dl>}
       </>}
       {model.role === "owner" && !projectArchived && detail && <>
         <div className="wm-actions">
@@ -336,7 +371,7 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
             onChanged();
             onClose();
           })}>Clone ticket</button>
-          {!detail.workflow && <button type="button" disabled={busy} onClick={() => run(async () => {
+          {<button type="button" disabled={busy} onClick={() => run(async () => {
             const updated = await request(root + "/" + id + "/archive", { method: "PATCH", body: {
               version: detail.version, archived: !detail.archivedAt,
             } });
@@ -363,20 +398,21 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
           autoFocus minLength={2} maxLength={140} required />
       </label>
       <label>Type
-        <Select options={types} value={draft.type} onChange={event => {
+        <Select options={types} disabled={Boolean(id && (bug || qaBug))} value={draft.type} onChange={event => {
           const type = event.target.value;
           setDraft(previous => ({
-            ...previous, type, sprintId: type === "sprint" ? null : previous.sprintId, qaBugId: type === "bug" ? previous.qaBugId : null,
-            parentId: parentTypes[type].includes(parents.find(item => item.id === previous.parentId)?.type)
+            ...previous, type, status: type === "bug" ? "backlog" : previous.status, sprintId: type === "sprint" ? null : previous.sprintId,
+            parentId: parentTypes[type].includes(others.find(item => item.id === previous.parentId)?.type)
               ? previous.parentId : null,
           }));
         }} />
       </label>
-      <label>Status<Select aria-label="Status" options={model.policy?.revision && draft.status !== "done" && !current?.complete
-        ? Object.fromEntries(Object.entries(statuses).filter(([key]) => key !== "done")) : statuses} disabled={current?.automaticCompletion && current.complete}
+      <label>Status<Select aria-label="Status" options={ticketStatuses(draft.type, id ? current?.status : null, model.role)}
+        disabled={current?.automaticCompletion && current.complete}
         value={current?.automaticCompletion && current.complete ? "done" : draft.status} onChange={event => field("status", event.target.value)} /></label>
+      {!bug && <label>Discipline<Select disabled={Boolean(id && model.role !== "owner")} options={disciplines} value={draft.discipline} onChange={event => field("discipline", event.target.value)} /></label>}
       <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
-      <label>Assignee<Select placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
+      <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
         onChange={event => field("assigneeId", event.target.value || null)} /></label>
       {parentTypes[draft.type].length > 0 && <label>Parent
         <Select aria-label="Parent" placeholder="No parent" options={optionMap(parents)} required={draft.type === "subtask"}
@@ -392,10 +428,19 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
       <label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
         onChange={event => field("estimate", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>
       <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
-      {draft.type === "bug" && <label className="wm-field-wide">Squash QA defect
-        <Select options={optionMap(defects.map(bug => ({ ...bug, id: bug._id })), bug => bug.title)}
-          placeholder="No linked defect" value={draft.qaBugId || ""} onChange={event => field("qaBugId", event.target.value || null)} />
-      </label>}
+      {bug && <>
+        <label>Severity<Select options={severity} placeholder="Unspecified" value={draft.severity || ""} onChange={event => field("severity", event.target.value || undefined)} /></label>
+        <label>Found in testing task<Select options={optionMap(others.filter(item => item.discipline === "qa" && item.type !== "bug" && !item.archivedAt))}
+          placeholder="No linked testing task" value={draft.testingTaskId || ""} onChange={event => field("testingTaskId", event.target.value || null)} /></label>
+        {[["reproduction", "Reproduction steps", 6000], ["expected", "Expected result", 4000], ["actual", "Actual result", 4000]].map(([key, title, max]) =>
+          <label className="wm-field-wide" key={key}>{title}<textarea rows={2} maxLength={max} value={draft[key] || ""} onChange={event => field(key, event.target.value)} /></label>)}
+        {current?.status === "in_progress" && draft.status === "review" && <>
+          <label>Implementation revision<input required maxLength={300} value={draft.implementationRevision || ""} onChange={event => field("implementationRevision", event.target.value)} /></label>
+          <label className="wm-field-wide">Implementation evidence<textarea required maxLength={4000} value={draft.implementationEvidence || ""} onChange={event => field("implementationEvidence", event.target.value)} /></label>
+        </>}
+        {["rejected", "deferred"].includes(draft.status) && current?.status !== draft.status &&
+          <label className="wm-field-wide">Reason<textarea required maxLength={2000} value={draft.reason || ""} onChange={event => field("reason", event.target.value)} /></label>}
+      </>}
       <label className="wm-field-wide">Description<textarea rows={3} maxLength={6000} value={draft.description}
         onChange={event => field("description", event.target.value)} /></label>
       <fieldset className="wm-field-wide wm-fieldset">
@@ -456,14 +501,36 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
       <input ref={file} hidden type="file" onChange={attach} />
       <button type="button" disabled={!canContribute || busy} onClick={() => file.current.click()}>+ Attach file (up to 5 MiB)</button>
     </div>}
-    {section === "verification" && detail && <WorkVerification key={detail.version + "-" + detail.policy?.revision}
-      detail={detail} role={projectArchived || detail.archivedAt ? "viewer" : model.role} actorId={model.actorId} root={root} api={api} items={model.items}
-      submit={(action, body, onSuccess) => run(async () => {
-        const result = await request(root + "/" + id + "/" + action, { method: "POST", body });
-        onSuccess?.(result);
-        setDetailRequest(value => value + 1);
-        onChanged();
-      })} busy={busy} />}
+    {section === "verification" && detail && <>
+      {canVerify && <form className="wm-form wm-form--single" onSubmit={event => {
+        event.preventDefault();
+        const fields = Object.fromEntries(new FormData(event.currentTarget));
+        run(async () => {
+          const operation = resultOperation || { ...fields, version: detail.version, operationId: crypto.randomUUID() };
+          setResultOperation(operation);
+          try {
+            const updated = await request(root + "/" + id + "/verification", { method: "POST", body: operation });
+            setDetail(updated);
+            setDraft(draftFor(updated));
+            setResultOperation(null);
+            setDetailRequest(value => value + 1);
+            onChanged();
+          } catch (failure) {
+            if ([400, 403, 404, 409].includes(failure.status)) setResultOperation(null);
+            throw failure;
+          }
+        });
+      }}>
+        <label>Tested revision<input name="testedRevision" maxLength={300} required
+          defaultValue={implementation?.revision || ""} readOnly={detail.type === "bug"} /></label>
+        <label>Result<Select name="outcome" options={{ pass: "Pass", fail: "Fail" }} /></label>
+        <label>QA evidence<textarea name="evidence" required maxLength={4000} /></label>
+        <button className="wm-primary" disabled={busy}>{resultOperation ? "Retry verification" : "Record verification"}</button>
+      </form>}
+      <WorkHistory detail={{ ...detail, activity: detail.activity.filter(entry => ["verification_recorded", "delivered", "implementation_recorded"].includes(entry.type)) }}
+        people={people} items={model.items} />
+      {!detail.activity.some(entry => entry.type === "verification_recorded") && <p className="wm-muted">No verification recorded.</p>}
+    </>}
     {section === "history" && (detail ?
       <WorkHistory detail={detail} people={people} items={model.items} /> : <p className="wm-muted">Loading history…</p>)}
   </WorkDialog>;

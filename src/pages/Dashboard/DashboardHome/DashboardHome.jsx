@@ -12,7 +12,7 @@ export default function DashboardHome({
   const navigate = useNavigate();
 
   const openBugs = bugs.filter(
-    (bug) => bug.status !== "resolved" && bug.status !== "closed",
+    (bug) => !["done", "rejected"].includes(bug.status),
   );
 
   // MVP: projects don't have a status field in the backend yet
@@ -28,9 +28,6 @@ export default function DashboardHome({
     )
     .slice(0, 5);
 
-  const handleBugClick = (bugId) => {
-    navigate(`/dashboard/bugs/${bugId}`);
-  };
 
   return (
     <section className="dashboard">
@@ -86,7 +83,7 @@ export default function DashboardHome({
                     key={bug._id}
                     bug={bug}
                     project={project}
-                    onClick={() => handleBugClick(bug._id)}
+                    onClick={() => navigate("/dashboard/work/" + bug.projectId + "?item=" + bug._id)}
                     className="dashboard__activity-card"
                     showProject={true}
                     showUpdatedAt={true}

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
-import { accessDenied, canRecoverDraft, itemLabel, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
-import { ProjectMembers, ProjectVisibility, ProjectVerificationPolicy, ProjectWorkflowTemplates, ProjectLifecycle } from "./ProjectAccess.jsx";
+import { accessDenied, bugStatuses, bugsForQA, canEditTicket, canRecoverDraft, itemLabel, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
+import { ProjectMembers, ProjectVisibility, ProjectLifecycle } from "./ProjectAccess.jsx";
 import ProjectDemo from "./ProjectDemo.jsx";
 import ProjectInvitations from "./ProjectInvitations.jsx";
+import { getRepo, getRepoIssues } from "../utils/githubApi.js";
 import "./work.css";
 
 function Progress({ progress, label = "Work complete" }) {
@@ -31,14 +32,14 @@ function Readiness({ item, items }) {
 }
 
 function Card({ item, people, items, edit, change, disabled, setDragging }) {
-  return <article className="wm-card" draggable={!disabled && !(item.automaticCompletion && item.complete)} onDragStart={event => {
+  return <article className="wm-card" draggable={item.type !== "bug" && !disabled && !(item.automaticCompletion && item.complete)} onDragStart={event => {
     event.dataTransfer.setData("application/x-squash-item", item.id);
     event.dataTransfer.effectAllowed = "move";
     setDragging(item.id);
   }} onDragEnd={() => setDragging(null)}>
     <div className="wm-card-top">
       <span className="wm-type" data-type={item.type}>{types[item.type]}</span>
-      <small title="Drag to move"><span aria-hidden="true">⠿ </span>#{item.number}</small>
+      <small title="Drag to move"><span aria-hidden="true">â ¿ </span>#{item.number}</small>
     </div>
     <button type="button" className="wm-item-title" onClick={() => edit(item)}>{item.title}</button>
     {item.parentId && <div className="wm-parent">{items.get(item.parentId)?.title}</div>}
@@ -53,19 +54,20 @@ function Card({ item, people, items, edit, change, disabled, setDragging }) {
         value={item.priority} onChange={event => change(item, { priority: event.target.value })} />
       <Select options={people} placeholder="Unassigned" aria-label={"Assignee for " + item.title} disabled={disabled}
         value={item.assigneeId || ""} onChange={event => change(item, { assigneeId: event.target.value || null })} />
-      <Select className="wm-card-status" options={statuses} aria-label={"Move " + item.title} disabled={disabled || (item.automaticCompletion && item.complete)}
-        value={item.complete ? "done" : item.status} onChange={event => change(item, { status: event.target.value })} />
+      {item.type === "bug" ? <span>{bugStatuses[item.status]}</span> : <Select className="wm-card-status" options={statuses} aria-label={"Move " + item.title} disabled={disabled || (item.automaticCompletion && item.complete)}
+        value={item.complete ? "done" : item.status} onChange={event => change(item, { status: event.target.value })} />}
     </div>
   </article>;
 }
 
-function Kanban({ visible, items, people, edit, change, create, disabled, allowDrop }) {
+function Kanban({ visible, items, people, edit, change, create, disabled, allowDrop, qa = false }) {
   const [dragging, setDragItem] = useState(null);
   const [over, setOver] = useState(null);
   const [mobileLane, setMobileLane] = useState("");
   const board = useRef(null);
   const autoScroll = useRef(null);
   const frame = useRef(0);
+  const lanes = qa ? { ...statuses, review: "Ready for QA", in_qa: "In QA" } : statuses;
   const rank = Object.keys(priorities);
 
   useLayoutEffect(() => {
@@ -130,11 +132,11 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
   }
   return <>
     <label className="wm-mobile-lane">Board column
-      <Select options={statuses} placeholder="All columns" value={mobileLane}
+      <Select options={lanes} placeholder="All columns" value={mobileLane}
         onChange={event => setMobileLane(event.target.value)} />
     </label>
-    <div className="wm-board" ref={board} aria-label="Kanban board">
-      {Object.entries(statuses).map(([status, name]) => {
+    <div className={qa ? "wm-board wm-board--qa" : "wm-board"} ref={board} aria-label="Kanban board">
+      {Object.entries(lanes).map(([status, name]) => {
         const lane = visible.filter(item => (item.complete ? "done" : item.status) === status)
           .sort((a, b) => rank.indexOf(b.priority) - rank.indexOf(a.priority) || a.number - b.number);
         return <section key={status} data-status={status} data-mobile-hidden={Boolean(mobileLane && mobileLane !== status)}
@@ -154,12 +156,12 @@ function Kanban({ visible, items, people, edit, change, create, disabled, allowD
             if (!dragging || !allowDrop) return;
             event.preventDefault();
             const item = items.get(event.dataTransfer.getData("application/x-squash-item"));
-            if (item && item.status !== status) change(item, { status });
+            if (item && status !== "in_qa" && item.status !== status) change(item, { status });
             setDragging(null);
           }}>
           <header className="wm-lane-head">
             <h3><i aria-hidden="true" />{name}<span>{status === "done" ? lane.filter(item => item.complete).length : lane.length}</span></h3>
-            {create && <button type="button" aria-label={"Add item to " + name} onClick={() => create({ status })}>+</button>}
+            {create && status !== "in_qa" && <button type="button" aria-label={"Add item to " + name} onClick={() => create({ status })}>+</button>}
           </header>
           <div className="wm-lane-body" role="region" aria-label={name + " tickets"} tabIndex={0}>
             {lane.map(item => <Card key={item.id} {...{ item, people, items, edit, change, disabled, setDragging }} />)}
@@ -203,11 +205,11 @@ function WorkTree({ visible, all, items, edit, create }) {
                 if (next.has(item.id)) next.delete(item.id);
                 else next.add(item.id);
                 return next;
-              })}>{open ? "▾" : "▸"}</button> : <span className="wm-tree-toggle" />}
+              })}>{open ? "â–¾" : "â–¸"}</button> : <span className="wm-tree-toggle" />}
             <span className="wm-type" data-type={item.type}>{types[item.type]}</span>
             <button type="button" onClick={() => edit(item)} className="wm-item-title">{itemLabel(item)}</button>
             <span className="wm-tree-state">{item.complete || item.status === "done" || item.waitingOn.length || item.readyToStart
-              ? <Readiness item={item} items={items} /> : statuses[item.status]}</span>
+              ? <Readiness item={item} items={items} /> : (item.type === "bug" ? bugStatuses : statuses)[item.status]}</span>
             <Progress progress={item.type === "sprint" && !item.revalidationIds ? sprintProgress(all, item.id) : item.progress}
               label={item.title + " progress"} />
             {create && item.type !== "subtask" && item.type !== "sprint" && <button className="wm-tree-add" type="button"
@@ -238,14 +240,12 @@ function sprintProgress(items, id) {
   return { done: assigned.filter(item => item.complete).length, total: assigned.length };
 }
 
-function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, people, policy, work, onRemoved }) {
+function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, work, onRemoved }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState(project ? (project.archivedAt ? "lifecycle" : "member") : "project");
   const member = mode === "member";
   const visibility = mode === "visibility";
-  const verification = mode === "verification";
-  const templates = mode === "templates";
   const lifecycle = mode === "lifecycle";
   const invitations = mode === "invitations";
   const demo = mode === "demo";
@@ -274,10 +274,6 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
     {project && <nav className="wm-tabs wm-dialog-tabs" aria-label="Project settings">
       <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={member} onClick={() => { setMode("member"); setError(""); }}>Members</button>
       <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={mode === "edit"} onClick={() => { setMode("edit"); setError(""); }}>Project details</button>
-      {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={verification}
-        onClick={() => { setMode("verification"); setError(""); }}>Verification</button>}
-      {policy?.revision > 0 && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={templates}
-        onClick={() => { setMode("templates"); setError(""); }}>Workflow templates</button>}
       {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
       {managed && <button type="button" disabled={Boolean(project.archivedAt)} aria-pressed={invitations}
         onClick={() => { setMode("invitations"); setError(""); }}>Invitations</button>}
@@ -290,14 +286,13 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
       invitations ? <ProjectInvitations api={api} project={project} /> :
       lifecycle ? <ProjectLifecycle api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} onRemoved={onRemoved} /> :
       managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
-      templates ? <ProjectWorkflowTemplates api={api} root={root} people={people} /> :
-      verification ? <ProjectVerificationPolicy api={api} project={project} onChanged={onChanged} /> :
       visibility ? <ProjectVisibility api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} /> :
     <form key={mode} className="wm-form wm-form--single" onSubmit={submit}>
       {member ? <label>Crossworld account email<input type="email" name="email" required autoFocus /></label> :
         <>
           <label>Name<input name="name" minLength={2} maxLength={80} defaultValue={project?.name} required autoFocus /></label>
           <label>Description<textarea name="description" rows={3} maxLength={1000} defaultValue={project?.description} /></label>
+          {project && <label>GitHub repository<input name="repoFullName" defaultValue={project.repoFullName || ""} placeholder="owner/repository" /></label>}
         </>}
       <footer className="wm-actions">
         <button type="button" onClick={onClose}>Cancel</button>
@@ -307,14 +302,33 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
   </WorkDialog>;
 }
 
-function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, onUnavailable, linkedItemId }) {
+function RepositoryOverview({ name }) {
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    let current = true;
+    Promise.all([getRepo(name), getRepoIssues(name, { state: "open", perPage: 10 })]).then(
+      ([repo, issues]) => { if (current) setInfo({ repo, issues }); },
+      () => { if (current) setInfo({ error: "GitHub issue data is unavailable." }); },
+    );
+    return () => { current = false; };
+  }, [name]);
+  return <div>
+    <a href={"https://github.com/" + name}>GitHub repository</a>
+    {!info && <p role="status">Loading repository data?</p>}
+    {info?.error && <p>{info.error}</p>}
+    {info?.repo && <>
+      <p>{info.repo.stargazers_count} stars ? {info.repo.forks_count} forks ? {info.repo.open_issues_count} open issues</p>
+      <ul>{info.issues.map(issue => <li key={issue.id}><a href={issue.html_url}>{issue.title}</a></li>)}</ul>
+    </>}
+  </div>;
+}
+
+function ProjectWorkspace({ api, project, view, setView, onCreated, snapshot, keepDraft, onUnavailable, linkedItemId }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
   const checkpoint = useCallback(value => keepDraft(projectId, value), [keepDraft, projectId]);
   const root = "/squash/projects/" + project._id + "/work";
   const [model, setModel] = useState(null);
-  const [defects, setDefects] = useState([]);
-  const [defectError, setDefectError] = useState("");
   const [mutationErrors, setMutationErrors] = useState({});
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -324,11 +338,12 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   const [readiness, setReadiness] = useState("");
   const [itemType, setItemType] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [bugStatus, setBugStatus] = useState("");
   const [manualSelection, setManualSelection] = useState(null);
   const [dismissedLink, setDismissedLink] = useState("");
   const linked = linkedItemId && model?.items.find(item => item.id === linkedItemId);
   const selection = manualSelection || (linked && dismissedLink !== linkedItemId ? {
-    ...linked, editable: model.role === "owner" || (model.role === "worker" && linked.assigneeId === model.actorId),
+    ...linked, editable: canEditTicket(model, linked),
   } : null);
   function setSelection(item) {
     if (linkedItemId) setDismissedLink(linkedItemId);
@@ -382,35 +397,6 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
     };
   }, [api, root, refresh, onUnavailable, projectId]);
 
-  const canRead = Boolean(model);
-  useEffect(() => {
-    if (!canRead) return;
-    const controller = new AbortController();
-    let sequence = 0;
-    async function loadDefects() {
-      if (document.hidden) return;
-      const request = ++sequence;
-      try {
-        const data = await api("/squash/bugs?projectId=" + project._id, { signal: controller.signal });
-        if (controller.signal.aborted || request !== sequence) return;
-        setDefects(Array.isArray(data) ? data : data.bugs || []);
-        setDefectError("");
-      } catch (failure) {
-        if (controller.signal.aborted || request !== sequence) return;
-        if ([401, 403, 404].includes(failure.status)) setDefects([]);
-        setDefectError(failure.message);
-      }
-    }
-    loadDefects();
-    const timer = setInterval(loadDefects, 7000);
-    window.addEventListener("focus", loadDefects);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      window.removeEventListener("focus", loadDefects);
-    };
-  }, [api, project._id, refresh, canRead]);
-
   function dismissMutation(key) {
     setMutationErrors(previous => {
       const remaining = { ...previous };
@@ -437,13 +423,25 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   }
 
   if (!model) return <div className="wm-empty" role={error ? "alert" : "status"}>
-    {error || "Loading project work…"} {error && <button onClick={() => { setError(""); refreshData(); }}>Retry</button>}
+    {error || "Loading project workâ€¦"} {error && <button onClick={() => { setError(""); refreshData(); }}>Retry</button>}
   </div>;
 
   const people = optionMap(model.people, person => person.name);
   const items = new Map(model.items.map(item => [item.id, item]));
   const searchText = search.trim().toLowerCase();
+  const qa = view.startsWith("qa-");
+  const board = view.endsWith("board");
+  const list = ["tasks", "bugs", "qa-tasks", "qa-bugs"].includes(view);
   const visible = model.items.filter(item =>
+    (view !== "backlog" || !item.complete) &&
+    (view !== "releases" || ["release", "milestone"].includes(item.type)) &&
+    (view !== "bugs" || item.type === "bug" && (bugStatus === "all" ||
+      (bugStatus ? item.status === bugStatus : ["backlog", "ready", "in_progress"].includes(item.status)))) &&
+    (view !== "qa-bugs" || item.type === "bug" && bugsForQA.has(item.status)) &&
+    (!["tasks", "qa-tasks"].includes(view) || !planningTypes.has(item.type) && item.type !== "bug") &&
+    (!["engineering-board", "tree", "tasks", "qa-board", "qa-tasks"].includes(view) ||
+      (item.type === "bug" ? (view === "tree" || (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress"].includes(item.status))) :
+        (item.discipline === "qa") === qa)) &&
     (showArchived || !item.archivedAt) &&
     (!searchText || [item.title, item.description, "#" + item.number, ...item.labels].some(text => text.toLowerCase().includes(searchText))) &&
     (!priority || item.priority === priority) &&
@@ -452,11 +450,11 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
       (sprint === "unscheduled" && !(item.sprintIds?.length || item.sprintId)) || item.id === sprint) &&
     (!readiness || (readiness === "ready" ? item.readyToStart : item.waitingOn.length > 0)) &&
     (!itemType || item.type === itemType) &&
-    (view === "tree" || itemType || !planningTypes.has(item.type)));
+    (!board || itemType || !planningTypes.has(item.type)));
   const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
-  const canCreate = !project.archivedAt && (!model.role || ["owner", "worker"].includes(model.role));
+  const canCreate = !project.archivedAt && (!model.role || ["owner", "worker", "qa"].includes(model.role));
   const offer = !project.archivedAt && !selection && snapshot && canRecoverDraft(model, snapshot) &&
-    (!project.role || ["owner", "worker"].includes(project.role));
+    (!project.role || ["owner", "worker", "qa"].includes(project.role));
   async function recover() {
     recoveryRequest.current?.abort();
     const controller = new AbortController();
@@ -487,25 +485,41 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
     }
   }
   function open(item) {
-    if (offer) return;
     setRecovered(null);
-    setSelection({ ...item, editable: canCreate && !item.archivedAt });
+    const editable = !project.archivedAt && !item.archivedAt &&
+      (item.id ? canEditTicket(model, item) : canCreate);
+    setSelection({ ...item, editable });
   }
-  const create = canCreate && !offer ? defaults => {
-    const type = defaults.type || itemType || "task";
-    open({ type, sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults });
+
+  const create = canCreate && !offer && (model.role !== "qa" || qa || view === "bugs") ? defaults => {
+    const type = defaults.type || (["bugs", "qa-bugs"].includes(view) ? "bug" : view === "releases" ? "release" : itemType || "task");
+    open({ discipline: qa ? "qa" : "engineering", sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults,
+      type, ...(type === "bug" && { status: "backlog" }) });
   } : null;
   const progress = sprintSelected ? (items.get(sprint)?.revalidationIds ? items.get(sprint).progress : sprintProgress(model.items, sprint)) : model.progress;
 
+  const overview = view === "overview";
+  const reports = view === "reports";
   return <>
+    <nav className="wm-workspaces" aria-label="Project navigation">
+      {[
+        ["Project", [["overview", "Overview"], ["backlog", "Backlog"], ["releases", "Releases and Milestones"]]],
+        ["Engineering", [["engineering-board", "Board"], ["tree", "Work Tree"], ["tasks", "Tasks"], ["bugs", "Bugs"]]],
+        ["QA", [["qa-board", "Board"], ["qa-tasks", "Testing Tasks"], ["qa-bugs", "Bug Validations"]]],
+        ["Shared", [["reports", "Reports"]]],
+      ].map(([group, destinations]) => <div className="wm-tabs" role="group" aria-label={group} key={group}>
+        <strong>{group}</strong>
+        {destinations.map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
+        {group === "Shared" && model.canAddMembers && <button type="button" onClick={() => setProjectSettings(true)}>Project settings</button>}
+      </div>)}
+    </nav>
     {project.archivedAt && <p role="status">Archived project</p>}
     <div className="wm-summary">
       <Progress progress={progress} label={sprintSelected ? "Sprint progress" : "Project progress"} />
       <div className="wm-actions">
         <button type="button" onClick={() => { setError(""); refreshData(); }}>Refresh</button>
-        {model.canAddMembers && <button type="button" onClick={() => setProjectSettings(true)}>Project settings</button>}
-        <label className="wm-check"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />Show archived</label>
-        {create && <button type="button" className="wm-primary" onClick={() => create({})}>+ New item</button>}
+        {!overview && !reports && <label className="wm-check"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />Show archived</label>}
+        {create && !overview && !reports && <button type="button" className="wm-primary" onClick={() => create({})}>+ New item</button>}
       </div>
     </div>
     {offer && <div className="wm-actions" role="group" aria-label="Retained draft">
@@ -515,8 +529,10 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
     </div>}
     {!selection && snapshot && snapshot.actorId === model.actorId && !offer && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {recoveryError && <p role="alert">{recoveryError}</p>}
-    <div className="wm-filters">
-      <input type="search" placeholder="Search work…" aria-label="Search work" value={search}
+    {!overview && !reports && <div className="wm-filters">
+      {view === "bugs" && <Select aria-label="Filter by bug status" placeholder="Needs development" options={{ all: "All bug statuses", ...bugStatuses }}
+        value={bugStatus} onChange={event => setBugStatus(event.target.value)} />}
+      <input type="search" placeholder="Search workâ€¦" aria-label="Search work" value={search}
         onChange={event => setSearch(event.target.value)} />
       <Select placeholder="All priorities" options={priorities} aria-label="Filter by priority" value={priority}
         onChange={event => setPriority(event.target.value)} />
@@ -528,17 +544,31 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
         aria-label="Filter by readiness" value={readiness} onChange={event => setReadiness(event.target.value)} />
       <Select placeholder={view === "tree" ? "All types" : "Delivery work"} options={types} aria-label="Filter by type"
         value={itemType} onChange={event => setItemType(event.target.value)} />
-    </div>
+    </div>}
     {linkedItemId && !linked && <p role="status">Work item unavailable.</p>}
     {error && <p className="wm-error" role="alert">{error}</p>}
-    {defectError && <p className="wm-error" role="alert">QA defects: {defectError}</p>}
     {Object.entries(mutationErrors).map(([key, failure]) =>
       <p key={key} className="wm-error" role="alert">{failure.title}: {failure.message} <button type="button"
         onClick={() => dismissMutation(key)}>Dismiss</button></p>)}
-    {view === "board" ?
-      <Kanban {...{ visible, items, people, change, create }} edit={open} disabled={busy || !canCreate} allowDrop={!busy && canCreate} /> :
-      <WorkTree {...{ visible, items, create }} all={model.items} edit={open} />}
-    {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, defects, api, root, recovered }} projectArchived={Boolean(project.archivedAt)}
+    {overview ? <section className="wm-empty wm-overview">
+      <h3>{project.name}</h3>
+      <p>{project.description}</p>
+      {project.repoFullName && <RepositoryOverview key={project.repoFullName} name={project.repoFullName} />}
+    </section> : reports ? <section className="wm-tree" aria-label="Project completion report">
+      <h3>Release and milestone completion</h3>
+      {model.items.filter(item => ["release", "milestone"].includes(item.type) && !item.archivedAt).map(item =>
+        <article className="wm-card" key={item.id}><button className="wm-item-title" onClick={() => open(item)}>{item.title}</button>
+          <Progress progress={item.progress} label={item.title} /></article>)}
+      {!model.items.some(item => ["release", "milestone"].includes(item.type) && !item.archivedAt) && <p>No releases or milestones yet.</p>}
+    </section> : board ?
+      <Kanban {...{ visible, items, people, change, create, qa }} edit={open} disabled={busy || !canCreate} allowDrop={!busy && canCreate} /> :
+      list ? <section className="wm-tree" aria-label={view === "qa-bugs" ? "Bug validations" : "Tickets"}>
+        {visible.length ? visible.map(item => <Card key={item.id} {...{ item, items, people, change }} edit={open} disabled setDragging={() => {}} />) : <p>No matching tickets.</p>}
+      </section> : <WorkTree {...{ visible, items, create }} all={model.items} edit={open} />}
+    {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, recovered }}
+      onReportBug={selection.id && selection.discipline === "qa" && selection.type !== "bug" && !selection.archivedAt &&
+        ["owner", "qa"].includes(model.role) && !project.archivedAt
+        ? () => open({ type: "bug", testingTaskId: selection.id }) : undefined} projectArchived={Boolean(project.archivedAt)}
       onDraft={selection.editable ? checkpoint : undefined}
       onUnavailable={closeUnavailable} onChanged={refreshData}
       onRecoveryDenied={fresh => { setModel(fresh); setRecovered(null); setSelection(null); }}
@@ -547,12 +577,12 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
         setRecovered(null);
         setSelection(null);
       }} />}
-    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} people={model.people} policy={model.policy} work={model.items} onChanged={refreshData} onRemoved={closeUnavailable}
+    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} work={model.items} onChanged={refreshData} onRemoved={closeUnavailable}
       onClose={() => setProjectSettings(false)} />}
   </>;
 }
 
-export default function WorkManagement({ api, initialProjectId = "", linkedItemId, linkedProject, projectsLink, onProjectsChanged, onSignOut }) {
+export default function WorkManagement({ api, initialProjectId = "", linkedItemId, linkedProject, projectsLink, onProjectsChanged, onSignOut, initialView }) {
   const [projects, setProjects] = useState(null);
   const [drafts, setDrafts] = useState({});
   const keepDraft = useCallback((id, value) => {
@@ -573,7 +603,8 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
   }, []);
   const [selectedId, setProjectId] = useState(initialProjectId);
   const projectId = linkedProject ? initialProjectId : selectedId;
-  const [view, setView] = useState("board");
+  const [view, setView] = useState(initialView || "engineering-board");
+
   const [error, setError] = useState("");
   const [addingProject, setAddingProject] = useState(false);
   const [request, setRequest] = useState(0);
@@ -631,17 +662,13 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
         {onSignOut && <button type="button" onClick={onSignOut}>Disconnect Squash</button>}
       </div>
     </header>
-    <nav className="wm-tabs" aria-label="Work views">
-      <button type="button" aria-pressed={view === "board"} onClick={() => setView("board")}>Kanban</button>
-      <button type="button" aria-pressed={view === "tree"} onClick={() => setView("tree")}>Work Tree</button>
-    </nav>
     {error ? <p className="wm-error" role="alert">{error} <button type="button" onClick={() => setRequest(value => value + 1)}>Retry</button></p> :
-      !projects ? <p className="wm-empty" role="status">Loading projects…</p> : null}
+      !projects ? <p className="wm-empty" role="status">Loading projectsâ€¦</p> : null}
     {hasUnavailableDraft && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {projects && !project && (projectId
       ? <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>
       : <p className="wm-empty">Create a project to start organizing your work.</p>)}
-    {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")} {...{ api, project, view, onCreated, keepDraft, onUnavailable, linkedItemId }} snapshot={drafts[project._id]} />}
+    {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")} {...{ api, project, onCreated, keepDraft, onUnavailable, linkedItemId, view, setView }} snapshot={drafts[project._id]} />}
     {addingProject && <ProjectDialog {...{ api, onCreated }} onClose={() => setAddingProject(false)} />}
   </section>;
 }

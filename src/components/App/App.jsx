@@ -1,6 +1,6 @@
 // src/components/App/App.jsx
 import { useCallback, useEffect, useState } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useParams } from "react-router-dom";
 
 import Landing from "../../pages/Landing/Landing.jsx";
 import Login from "../../pages/Login/Login.jsx";
@@ -14,9 +14,6 @@ import PublicProject from "../../work/PublicProject.jsx";
 import InvitationPage from "../../work/InvitationPage.jsx";
 import WorkPage from "../../work/WorkPage.jsx";
 import Projects from "../../pages/Projects/Projects.jsx";
-import ProjectView from "../../pages/ProjectView/ProjectView.jsx";
-import Bugs from "../../pages/Bugs/Bugs.jsx";
-import BugView from "../../pages/BugView/BugView.jsx";
 import Settings from "../../pages/Settings/Settings.jsx";
 
 import ProtectedRoute from "../../components/ProtectedRoute/ProtectedRoute.jsx";
@@ -24,6 +21,16 @@ import { useAuth } from "../../hooks/useAuth";
 
 // ✅ NEW
 import Preloader from "../../components/common/Preloader/Preloader.jsx";
+
+function ProjectRedirect() {
+  const { projectId } = useParams();
+  return <Navigate to={"/dashboard/work/" + projectId + "?view=overview"} replace />;
+}
+function BugRedirect({ bugs }) {
+  const { bugId } = useParams();
+  const bug = bugs.find(item => item._id === bugId);
+  return <Navigate to={bug ? "/dashboard/work/" + bug.projectId + "?item=" + bugId : "/dashboard/work?view=bugs"} replace />;
+}
 
 function App() {
   const { token, user } = useAuth();
@@ -131,53 +138,11 @@ function App() {
     [API_BASE, token],
   );
 
-  const updateProject = useCallback((projectId, patch) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        String(p._id) === String(projectId) ? { ...p, ...patch } : p,
-      ),
-    );
-  }, []);
-
   const syncWorkProject = useCallback((project) => {
      setProjects(previous => previous.some(entry => entry._id === project._id)
        ? previous.map(entry => entry._id === project._id ? project : entry)
        : [project, ...previous]);
    }, []);
-
-   // --- Bugs ---
-  const addBug = useCallback(
-    async (newBug) => {
-      const res = await fetch(`${API_BASE}/squash/bugs`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(newBug),
-      });
-
-      const created = await res.json().catch(() => null);
-
-      if (!res.ok) {
-        const message =
-          created?.message || created?.error || "Failed to create bug";
-        throw new Error(message);
-      }
-
-      setBugs((prev) => [created, ...prev]);
-      return created;
-    },
-    [API_BASE, token],
-  );
-
-  const updateBug = useCallback((bugId, patch) => {
-    setBugs((prev) =>
-      prev.map((b) =>
-        String(b._id) === String(bugId) ? { ...b, ...patch } : b,
-      ),
-    );
-  }, []);
 
   // ✅ NEW: Full-screen preloader during initial authenticated fetch
   // (Does not block Landing/Login/Register when logged out)
@@ -217,55 +182,15 @@ function App() {
                 projects={projects}
                 bugs={bugs}
                 addProject={addProject}
-                updateProject={updateProject}
                 loading={loading}
                 loadError={loadError}
               />
             }
           />
 
-          <Route
-            path="projects/:projectId"
-            element={
-              <ProjectView
-                projects={projects}
-                bugs={bugs}
-                addBug={addBug}
-                updateBug={updateBug}
-                updateProject={updateProject}
-                loading={loading}
-                loadError={loadError}
-              />
-            }
-          />
-
-          <Route
-            path="bugs"
-            element={
-              <Bugs
-                bugs={bugs}
-                projects={projects}
-                addBug={addBug}
-                updateBug={updateBug}
-                loading={loading}
-                loadError={loadError}
-              />
-            }
-          />
-
-          <Route
-            path="bugs/:bugId"
-            element={
-              <BugView
-                bugs={bugs}
-                projects={projects}
-                updateBug={updateBug}
-                loading={loading}
-                loadError={loadError}
-              />
-            }
-          />
-
+          <Route path="projects/:projectId" element={<ProjectRedirect />} />
+          <Route path="bugs" element={<Navigate to="/dashboard/work?view=bugs" replace />} />
+          <Route path="bugs/:bugId" element={<BugRedirect bugs={bugs} />} />
           <Route path="work/:projectId?" element={<WorkPage onProjectsChanged={syncWorkProject} />} />
           <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

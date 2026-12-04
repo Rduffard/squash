@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { statuses, types } from "./workModel.js";
+import { bugStatuses, statuses, types } from "./workModel.js";
 import "./work.css";
 
 function Demonstration({ items }) {
@@ -15,13 +15,13 @@ function Demonstration({ items }) {
       <label>Find work<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <label>Status<select value={status} onChange={event => setStatus(event.target.value)}>
         <option value="">All statuses</option>
-        {Object.entries(statuses).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+        {Object.entries({ ...statuses, in_qa: "In QA", deferred: "Deferred", rejected: "Rejected" }).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
       </select></label>
     </div>
     <ol className="wm-history">
       {shown.map(item => <li key={item.number}>
         <h3>#{item.number} {item.title}</h3>
-        <p>{types[item.type]} &middot; {statuses[item.status]} &middot; {item.priority} priority</p>
+        <p>{types[item.type]} &middot; {(item.type === "bug" ? bugStatuses : statuses)[item.status]} &middot; {item.priority} priority</p>
         {item.parentNumber && <p>Part of #{item.parentNumber} {parent.get(item.parentNumber)}</p>}
       </li>)}
     </ol>

@@ -94,55 +94,6 @@ export function deleteProject(projectId) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                     BUGS                                   */
-/* -------------------------------------------------------------------------- */
-
-/**
- * GET /squash/bugs
- * Optionally: GET /squash/bugs?projectId=...
- */
-export function getBugs({ projectId } = {}) {
-  const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
-  return request(`/squash/bugs${qs}`);
-}
-
-/**
- * GET /squash/bugs/:bugId
- */
-export function getBugById(bugId) {
-  return request(`/squash/bugs/${encodeURIComponent(bugId)}`);
-}
-
-/**
- * POST /squash/bugs
- */
-export function createBug(payload) {
-  return request("/squash/bugs", {
-    method: "POST",
-    body: payload,
-  });
-}
-
-/**
- * PATCH /squash/bugs/:bugId
- */
-export function updateBug(bugId, payload) {
-  return request(`/squash/bugs/${encodeURIComponent(bugId)}`, {
-    method: "PATCH",
-    body: payload,
-  });
-}
-
-/**
- * DELETE /squash/bugs/:bugId
- */
-export function deleteBug(bugId) {
-  return request(`/squash/bugs/${encodeURIComponent(bugId)}`, {
-    method: "DELETE",
-  });
-}
-
-/* -------------------------------------------------------------------------- */
 /*                              SHARED SETTINGS                               */
 /* -------------------------------------------------------------------------- */
 

@@ -37,7 +37,7 @@ export default function Projects({
       );
 
       const openBugs = projectBugs.filter(
-        (bug) => bug.status !== "resolved" && bug.status !== "closed",
+        (bug) => !["done", "rejected"].includes(bug.status),
       );
 
       return {
