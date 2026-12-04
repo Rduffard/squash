@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
-import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, typeOptions } from "./workModel.js";
+import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
 import "./ticketEditor.css";
 
 export function Select({ options, placeholder, ...props }) {
@@ -48,7 +48,7 @@ function formatDate(value) {
 const emptyVerification = { testedRevision: "", outcome: "pass", evidence: "" };
 
 function WorkHistory({ detail, people, items }) {
-  const titles = { ...statuses, ...(detail.type === "bug" && bugStatuses), ...typeOptions, ...priorities };
+  const titles = { ...statuses, ...(detail.type === "bug" && bugStatuses), ...types, ...priorities };
   function display(value) {
     if (value == null || value === "") return "None";
     if (Array.isArray(value)) return value.map(display).join(", ") || "None";
@@ -424,7 +424,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
         <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
           onChange={event => field("assigneeId", event.target.value || null)} /></label>
         <label>Type
-          <Select options={typeOptions} disabled={Boolean(id && (bug || qaBug))} value={draft.type} onChange={event => {
+          <Select aria-label="Type" options={types} disabled={Boolean(id && (bug || qaBug))} value={draft.type} onChange={event => {
             const type = event.target.value;
             setDraft(previous => ({
               ...previous, type, status: type === "bug" ? "backlog" : previous.status, sprintId: type === "sprint" ? null : previous.sprintId,
@@ -521,7 +521,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
           <dl className="wm-ticket-facts">
             <div><dt>Status</dt><dd>{outcome[displayed.status]}</dd></div>
             <div><dt>Priority</dt><dd>{priorities[displayed.priority]}</dd></div>
-            <div><dt>Type</dt><dd>{typeOptions[displayed.type]}</dd></div>
+            <div><dt>Type</dt><dd>{types[displayed.type]}</dd></div>
             <div><dt>Assignee</dt><dd>{people[displayed.assigneeId] || "Unassigned"}</dd></div>
             <div><dt>Discipline</dt><dd>{disciplines[displayed.discipline]}</dd></div>
             {parent && <div><dt>Parent</dt><dd>{relatedLink(parent)}</dd></div>}

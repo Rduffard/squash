@@ -259,7 +259,7 @@
 }
 
 .wm-delivery-plan .wm-plan-title { font-size: .9rem; }
-.wm-work-tree .wm-plan-row[data-type="epic"] .wm-plan-title { font-weight: 730; }
+.wm-work-tree .wm-plan-row[data-type="objective"] .wm-plan-title { font-weight: 730; }
 .wm-plan-row .wm-plan-progress { grid-column: 4; }
 
 .wm .wm-plan-icon {
@@ -293,7 +293,7 @@
 .wm-plan-priority[data-priority="critical"] { color: var(--wm-error); }
 .wm-plan-meta .wm-ticket-type { font-size: inherit; font-weight: 650; }
 .wm-plan-meta .wm-ticket-type[data-type="milestone"] svg,
-.wm-plan-meta .wm-ticket-type[data-type="epic"] svg { color: var(--wm-accent); }
+.wm-plan-meta .wm-ticket-type[data-type="objective"] svg { color: var(--wm-accent); }
 .wm-plan-status[data-state="done"] { color: var(--wm-good); }
 .wm-plan-priority[data-priority="high"] { color: var(--wm-warning); }
 

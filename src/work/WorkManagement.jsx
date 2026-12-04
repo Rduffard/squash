@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select } from "./WorkEditor.jsx";
-import { accessDenied, bugStatuses, bugsForQA, canEditTicket, canRecoverDraft, optionMap, planningTypes, priorities, projectAccessLost, statuses, typeFilterOptions, types } from "./workModel.js";
+import { accessDenied, bugStatuses, bugsForQA, canEditTicket, canRecoverDraft, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import ProjectExplorer from "./ProjectExplorer.jsx";
@@ -256,7 +256,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     (!sprint || (item.sprintIds || (item.sprintId ? [item.sprintId] : [])).includes(sprint) ||
       (sprint === "unscheduled" && !(item.sprintIds?.length || item.sprintId)) || item.id === sprint) &&
     (!readiness || (readiness === "ready" ? item.readyToStart : item.waitingOn.length > 0 || item.status === "blocked" || item.revalidationIds?.length > 0)) &&
-    (!itemType || item.type === itemType || itemType === "task" && item.type === "story") &&
+    (!itemType || item.type === itemType) &&
     (!work || itemType || !planningTypes.has(item.type)));
   const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
   const canCreate = !project.archivedAt && (!model.role || ["owner", "worker", "qa"].includes(model.role));
@@ -370,7 +370,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
           aria-label="Filter by sprint" value={sprint} onChange={event => setSprint(event.target.value)} />
         <Select placeholder="All readiness" options={{ ready: "Ready to start", waiting: "Blocked or waiting" }}
           aria-label="Filter by readiness" value={readiness} onChange={event => setReadiness(event.target.value)} />
-        <Select placeholder={work ? "Delivery work" : "All types"} options={typeFilterOptions} aria-label="Filter by type"
+        <Select placeholder={work ? "Delivery work" : "All types"} options={types} aria-label="Filter by type"
           value={itemType} onChange={event => setItemType(event.target.value)} />
         <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />Archived</label>
         {filtered && <button className="wm-clear" type="button" onClick={resetFilters}>Clear filters</button>}

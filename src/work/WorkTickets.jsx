@@ -3,7 +3,7 @@ import { Select } from "./WorkEditor.jsx";
 import { bugStatuses, priorities, statuses, types } from "./workModel.js";
 
 const typeIcons = {
-  bug: Bug, task: CheckSquare2, subtask: GitBranch, epic: Layers, story: CheckSquare2,
+  bug: Bug, task: CheckSquare2, subtask: GitBranch, objective: Layers,
   release: Package, milestone: Flag, sprint: Timer,
 };
 

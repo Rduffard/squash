@@ -22,19 +22,16 @@ export function ticketStatuses(type, status, role) {
     allowed.includes(key) && (key === status || !forbidden.includes(key))));
 }
 export const types = {
-  milestone: "Milestone", release: "Release", epic: "Objective", story: "Task",
+  milestone: "Milestone", release: "Release", objective: "Objective",
   task: "Task", subtask: "Subtask", bug: "Bug", sprint: "Sprint",
 };
-// Story remains a wire type because it can parent Tasks and Bugs.
-export const typeOptions = { ...types, story: "Task (legacy Story hierarchy)" };
-export const typeFilterOptions = Object.fromEntries(Object.entries(types).filter(([type]) => type !== "story"));
 export const priorities = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 export const parentTypes = {
-  milestone: [], release: ["milestone"], epic: ["milestone", "release"],
-  story: ["milestone", "release", "epic"], task: ["milestone", "release", "epic", "story"],
-  bug: ["milestone", "release", "epic", "story"], subtask: ["story", "task", "bug"], sprint: [],
+  milestone: [], release: ["milestone"], objective: ["milestone", "release"],
+  task: ["milestone", "release", "objective", "task"], bug: ["milestone", "release", "objective", "task"],
+  subtask: ["task", "bug"], sprint: [],
 };
-export const planningTypes = new Set(["sprint", "release", "milestone", "epic"]);
+export const planningTypes = new Set(["sprint", "release", "milestone", "objective"]);
 export const itemLabel = item => "#" + item.number + " " + item.title;
 
 export function draftFor({ id, version, ...item } = {}) {

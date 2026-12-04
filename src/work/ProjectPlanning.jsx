@@ -8,7 +8,7 @@ import "./ProjectPlanning.css";
 
 const releaseTypes = new Set(["release", "milestone"]);
 const priorityOrder = Object.keys(priorities);
-const childTypes = { milestone: "release", release: "epic", epic: "task", story: "task", task: "subtask", bug: "subtask" };
+const childTypes = { milestone: "release", release: "objective", objective: "task", task: "subtask", bug: "subtask" };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
 function currentStatus(item) {
