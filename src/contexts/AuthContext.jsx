@@ -126,10 +126,23 @@ export function AuthProvider({ children }) {
     function visible() {
       if (document.visibilityState === "visible") void refresh();
     }
+    function syncAccount(event) {
+      if (event.storageArea !== localStorage || (event.key !== AUTH_KEY && event.key !== null)) return;
+      const account = readAuth();
+      epoch.current++;
+      setUser(account.user);
+      setToken(account.token);
+    }
+    window.addEventListener("storage", syncAccount);
     void refresh();
     const timer = window.setInterval(visible, 5 * 60 * 1000);
     document.addEventListener("visibilitychange", visible);
-    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("storage", syncAccount);
+    };
   }, []);
 
   const value = { user, token, isLoading, login, logout };

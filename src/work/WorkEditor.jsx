@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { draftFor, itemLabel, optionMap, parentTypes, priorities, statuses, types } from "./workModel.js";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
 
 export function Select({ options, placeholder, ...props }) {
   return <select {...props}>
@@ -63,19 +63,59 @@ function WorkHistory({ detail, people, items }) {
   </ol>;
 }
 
-export default function WorkEditor({ selection, model, defects, api, root, onClose, onChanged }) {
+export default function WorkEditor({ selection, model, defects, api, root, recovered, onDraft, onUnavailable, onRecoveryDenied, onClose, onDismiss = onClose, onChanged }) {
   const { id } = selection;
-  const [draft, setDraft] = useState(() => draftFor(selection));
+  const [draft, setDraft] = useState(() => recovered?.draft || draftFor(selection));
+  const [validatingRecovered, setValidatingRecovered] = useState(Boolean(recovered));
   const [detail, setDetail] = useState(null);
   const [detailError, setDetailError] = useState("");
   const [detailRequest, setDetailRequest] = useState(0);
-  const [section, setSection] = useState("details");
-  const [labels, setLabels] = useState(() => (selection.labels || []).join(", "));
-  const [comment, setComment] = useState("");
+  const [section, setSection] = useState(recovered?.section || "details");
+  const [labels, setLabels] = useState(() => recovered?.labels ?? (selection.labels || []).join(", "));
+  const [comment, setComment] = useState(recovered?.comment || "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const file = useRef(null);
   const saving = useRef(false);
+  const requests = useRef(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    requests.current = controller;
+    return () => controller.abort();
+  }, [api, root, id]);
+
+  useLayoutEffect(() => {
+    if (!onDraft || !model.actorId) return;
+    const changed = JSON.stringify(draft) !== JSON.stringify(draftFor(selection)) ||
+      labels !== (selection.labels || []).join(", ") || Boolean(comment);
+    onDraft(changed || recovered ? { actorId: model.actorId, id, draft, labels, comment, section } : null);
+  }, [comment, draft, id, labels, model.actorId, onDraft, recovered, section, selection]);
+
+  async function request(path, options = {}) {
+    const { signal } = requests.current;
+    const result = await api(path, { ...options, signal });
+    signal.throwIfAborted();
+    return result;
+  }
+
+  async function validateRecovery() {
+    if (!recovered) return;
+    let fresh;
+    try {
+      fresh = await request(root);
+    } catch (failure) {
+      if (accessDenied(failure)) onUnavailable();
+      throw failure;
+    }
+    if (!canRecoverDraft(fresh, recovered)) {
+      onRecoveryDenied(fresh);
+      throw new Error("Your current permissions do not allow submitting this draft.");
+    }
+    if (id && fresh.items.find(item => item.id === id)?.version !== draft.version) {
+      onChanged();
+      throw new Error("This item changed while the draft was retained. Copy any edits you want to keep, then discard the draft and load the latest item.");
+    }
+  }
   const storageKey = model.actorId ? "squash:pending:" + model.actorId + ":" + root : null;
   const [pending, setPending] = useState(() => {
     if (id || !storageKey) return null;
@@ -102,10 +142,10 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
       throw new Error("The retry window has elapsed. Check the project for this item before starting a new creation.");
     }
     try {
-      const result = await api(root, { method: "POST", body: operation.payload, operationId: operation.id });
+      const result = await request(root, { method: "POST", body: operation.payload, operationId: operation.id });
       if (!result?.id) throw new Error("Creation could not be confirmed. Retry this submission.");
     } catch (failure) {
-      if (firstAttempt && [400, 409].includes(failure.status)) remember(null);
+      if (firstAttempt && [400, 401, 403, 404, 409].includes(failure.status)) remember(null);
       throw failure;
     }
     remember(null);
@@ -126,10 +166,12 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
       setDetail(data);
       setDetailError("");
     }, failure => {
-      if (!controller.signal.aborted) setDetailError(failure.message);
+      if (controller.signal.aborted) return;
+      if (projectAccessLost(failure)) onUnavailable();
+      else setDetailError(failure.message);
     });
     return () => controller.abort();
-  }, [id, api, root, recentActivity, detailRequest]);
+  }, [id, api, root, recentActivity, detailRequest, onUnavailable]);
 
   function field(key, value) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -143,6 +185,8 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
     try {
       await operation();
     } catch (failure) {
+      if (projectAccessLost(failure)) onUnavailable();
+      else if (failure.status === 404 || failure.status === 403) onChanged();
       setError(failure.message);
     } finally {
       saving.current = false;
@@ -153,6 +197,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
   const save = event => {
     event.preventDefault();
     run(async () => {
+      if (validatingRecovered) await validateRecovery();
       const payload = { ...draft, labels: [...new Set(labels.split(",").map(s => s.trim()).filter(Boolean))] };
       if (!id) {
         const operation = { id: crypto.randomUUID(), startedAt: Date.now(), payload };
@@ -161,7 +206,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
         return;
       }
       try {
-        await api(root + "/" + id, { method: "PATCH", body: payload });
+        await request(root + "/" + id, { method: "PATCH", body: payload });
       } catch (failure) {
         if (failure.status === 409) {
           if (failure.message.startsWith("Outstanding prerequisites")) field("status", current?.status || selection.status);
@@ -177,7 +222,8 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
   function postComment(event) {
     event.preventDefault();
     run(async () => {
-      await api(root + "/" + id + "/comments", { method: "POST", body: { text: comment } });
+      if (validatingRecovered) await validateRecovery();
+      await request(root + "/" + id + "/comments", { method: "POST", body: { text: comment } });
       setComment("");
       onChanged();
     });
@@ -189,7 +235,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
     run(async () => {
       const data = new FormData();
       data.append("file", chosen);
-      await api(root + "/" + id + "/attachments", { method: "POST", body: data });
+      await request(root + "/" + id + "/attachments", { method: "POST", body: data });
       onChanged();
     });
     event.target.value = "";
@@ -197,7 +243,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
 
   function download(attachment) {
     run(async () => {
-      const blob = await api(root + "/" + id + "/attachments/" + attachment.id, { download: true });
+      const blob = await request(root + "/" + id + "/attachments/" + attachment.id, { download: true });
       const href = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = href;
@@ -207,7 +253,7 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
     });
   }
 
-  return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} onClose={() => { if (!saving.current) onClose(); }} wide>
+  return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} onClose={() => { if (!saving.current) onDismiss(); }} wide>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
       {[["details", "Details"], ["discussion", "Discussion"], ["history", "History"]].map(([key, name]) =>
         <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{name}</button>)}
@@ -227,10 +273,14 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
         })}>Revalidate</button>
       </>}
     </div>}
+    {recovered && <p role="status">Draft recovered. Review your changes before submitting.</p>}
     {pending && <div className="wm-form wm-form--single">
       <p>{busy ? "Submitting" : "Creation has not been confirmed"} · {pending.payload.title}</p>
       {!busy && <>
-        <button type="button" className="wm-primary" onClick={() => run(() => sendCreation(pending))}>Retry submission</button>
+        <button type="button" className="wm-primary" onClick={() => run(async () => {
+          if (validatingRecovered) await validateRecovery();
+          await sendCreation(pending);
+        })}>Retry submission</button>
         <p>Check the project for this ticket before discarding the submission.</p>
         <button type="button" onClick={() => remember(null)}>Discard pending submission</button>
       </>}
@@ -308,8 +358,8 @@ export default function WorkEditor({ selection, model, defects, api, root, onClo
       </fieldset>
       <footer className="wm-field-wide wm-actions">
         {detail && detail.version !== draft.version && <button type="button"
-          onClick={() => { setDraft(draftFor(detail)); setLabels(detail.labels.join(", ")); setError(""); }}>Discard draft and load latest</button>}
-        <button type="button" onClick={onClose}>Cancel</button>
+          onClick={() => { setDraft(draftFor(detail)); setLabels(detail.labels.join(", ")); setValidatingRecovered(false); setError(""); }}>Discard draft and load latest</button>}
+        <button type="button" onClick={onClose}>{recovered ? "Discard draft" : "Cancel"}</button>
         <button className="wm-primary" type="submit" disabled={busy}>{busy ? "Saving…" : id ? "Save changes" : "Create item"}</button>
       </footer>
     </form>}

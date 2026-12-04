@@ -9,6 +9,7 @@ export function workApi(base, token) {
       method,
       signal,
       credentials: "omit",
+      cache: "no-store",
       headers: {
         ...(operationId ? { "Idempotency-Key": operationId } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),

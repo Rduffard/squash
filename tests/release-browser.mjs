@@ -129,16 +129,132 @@ try {
   assert.equal((await roleChanged).status(), 200);
   const viewerGraph = await page.request.get(root, { headers: memberAuth });
   assert.equal((await viewerGraph.json()).role, "viewer");
-  page.once("dialog", dialog => dialog.accept());
-  const revoked = page.waitForResponse(response => response.url().includes("/members/") &&
-    response.request().method() === "DELETE");
-  await settings.getByRole("button", { name: "Revoke access for Fixture Member" }).click();
-  assert.equal((await revoked).status(), 200);
-  assert.equal((await page.request.get(root, { headers: memberAuth })).status(), 404);
-  await settings.getByRole("button", { name: "Close dialog" }).click();
+  const workerChanged = page.waitForResponse(response => response.url().includes("/members/") && response.request().method() === "PATCH");
+  await roleSelector.selectOption("worker");
+  assert.equal((await workerChanged).status(), 200);
+  await memberPage.getByRole("button", { name: "Refresh", exact: true }).click();
+  const newItem = memberPage.getByRole("button", { name: "+ New item", exact: true });
+  await newItem.click();
+  const memberTitle = memberPage.getByLabel("Title", { exact: true });
+  await memberTitle.fill("Independent QA unsaved draft");
+  const revokeMember = async () => {
+    page.once("dialog", dialog => dialog.accept());
+    const revoked = page.waitForResponse(response => response.url().includes("/members/") &&
+      response.request().method() === "DELETE");
+    await settings.getByRole("button", { name: "Revoke access for Fixture Member" }).click();
+    assert.equal((await revoked).status(), 200);
+    assert.equal((await page.request.get(root, { headers: memberAuth })).status(), 404);
+    assert.equal((await page.request.post(root, { headers: memberAuth, data: { title: "Unauthorized" } })).status(), 404);
+    await settings.getByRole("button", { name: "Close dialog" }).click();
+  };
+  await revokeMember();
   await memberPage.getByText("Project unavailable", { exact: true }).waitFor({ timeout: 20000 });
   assert.equal(await memberPage.getByLabel("Kanban board").count(), 0);
+  const recoverDraft = memberPage.getByRole("button", { name: "Recover draft", exact: true });
+  const discardDraft = memberPage.getByRole("button", { name: "Discard draft", exact: true });
+  const retainedNotice = memberPage.getByText("Access changed. Unsaved work is retained in this tab.");
+  const memberEditor = memberPage.getByRole("dialog");
+  await retainedNotice.waitFor();
+  assert.equal(await memberEditor.count(), 0);
+  assert.equal(await recoverDraft.count(), 0);
+  assert.equal(await memberPage.getByRole("option", { name: project.name }).count(), 0);
+  assert.equal(await memberPage.evaluate(() =>
+    JSON.stringify({ ...localStorage, ...sessionStorage }).includes("Independent QA unsaved draft")), false);
+  const restoreMember = async (role = "worker") => {
+    await page.getByRole("button", { name: "Project settings", exact: true }).click();
+    await settings.getByLabel("Crossworld account email").fill(member.email);
+    await settings.locator("select[name=role]").selectOption(role);
+    await settings.getByRole("button", { name: "Add member", exact: true }).click();
+    await roleSelector.waitFor();
+    await settings.getByRole("button", { name: "Close dialog" }).click();
+  };
+  await restoreMember("viewer");
+  await memberPage.getByLabel("Kanban board").waitFor({ timeout: 25000 });
+  assert.equal(await recoverDraft.count(), 0);
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await roleSelector.selectOption("worker");
+  await recoverDraft.waitFor({ timeout: 25000 });
+  assert.equal(await memberEditor.count(), 0);
+  await recoverDraft.click();
+  assert.equal(await memberTitle.inputValue(), "Independent QA unsaved draft");
+  const recoveryGraph = await (await page.request.get(root, { headers: auth })).json();
+  assert.equal(recoveryGraph.items.some(item => item.title === "Independent QA unsaved draft"), false);
+  await memberEditor.getByRole("button", { name: "Create item", exact: true }).click();
+  await memberEditor.waitFor({ state: "hidden" });
+  const committedDraft = await (await page.request.get(root, { headers: auth })).json();
+  assert.equal(committedDraft.items.filter(item => item.title === "Independent QA unsaved draft").length, 1);
+  await newItem.click();
+  assert.equal(await memberTitle.inputValue(), "");
+  await memberEditor.getByRole("button", { name: "Close dialog" }).click();
+
+  const assignedDraft = await createFixture({ title: "Assigned draft fixture", assigneeId: registered._id });
+  await memberPage.getByRole("button", { name: "Refresh", exact: true }).click();
+  await memberPage.getByRole("button", { name: assignedDraft.title, exact: true }).click();
+  await memberTitle.fill("Retained edit");
+  await memberEditor.getByLabel("Labels", { exact: true }).fill("unsaved-label");
+  await revokeMember();
+  await memberPage.getByText("Project unavailable", { exact: true }).waitFor({ timeout: 20000 });
+  assert.equal(await memberEditor.count(), 0);
+  assert.equal(await recoverDraft.count(), 0);
+  assert.equal(await memberPage.getByText(assignedDraft.title, { exact: true }).count(), 0);
+  assert.equal((await page.request.patch(root + "/" + assignedDraft.id, {
+    headers: memberAuth, data: { title: "Unauthorized edit", version: assignedDraft.version },
+  })).status(), 404);
+  assert.equal((await page.request.patch(root + "/" + assignedDraft.id, {
+    headers: auth, data: { title: "Owner updated item", version: assignedDraft.version },
+  })).status(), 200);
+  await restoreMember();
+  await recoverDraft.click({ timeout: 25000 });
+  assert.equal(await memberTitle.inputValue(), "Retained edit");
+  assert.equal(await memberEditor.getByLabel("Labels", { exact: true }).inputValue(), "unsaved-label");
+  await memberEditor.getByRole("button", { name: "Save changes" }).click();
+  await memberEditor.getByRole("alert").filter({ hasText: "This item changed while the draft was retained" }).waitFor();
+  assert.equal(await memberTitle.inputValue(), "Retained edit");
+  const updatedByOwner = await (await page.request.get(root + "/" + assignedDraft.id, { headers: auth })).json();
+  assert.equal(updatedByOwner.title, "Owner updated item");
+  await memberEditor.getByRole("button", { name: "Close dialog" }).click();
+  await recoverDraft.waitFor();
+  await discardDraft.click();
+
+  await newItem.click();
+  await memberTitle.fill("Discard on logout");
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await revokeMember();
+  await retainedNotice.waitFor({ timeout: 20000 });
+  await memberPage.getByRole("button", { name: "Logout", exact: true }).click();
+  await memberPage.waitForURL("**/login");
+  await restoreMember();
+  const loginAs = async account => {
+    await memberPage.getByLabel("Email").fill(account.email);
+    await memberPage.getByLabel("Password").fill(account.password);
+    await memberPage.getByRole("button", { name: "Log in", exact: true }).click();
+    await memberPage.waitForURL("**/dashboard/**");
+    await memberPage.goto(origin + "/dashboard/work/" + project._id);
+    await memberPage.getByLabel("Kanban board").waitFor();
+    assert.equal(await recoverDraft.count(), 0);
+  };
+  await loginAs(credentials);
+  await memberPage.getByRole("button", { name: "Logout", exact: true }).click();
+  await memberPage.waitForURL("**/login");
+  await loginAs(member);
+  await newItem.click();
+  assert.equal(await memberTitle.inputValue(), "");
+  await memberEditor.getByRole("button", { name: "Close dialog" }).click();
+  await newItem.click();
+  await memberTitle.fill("Discard on reload");
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await revokeMember();
+  await retainedNotice.waitFor({ timeout: 20000 });
+  await memberPage.reload();
+  await memberPage.getByText("Project unavailable", { exact: true }).waitFor();
+  assert.equal(await retainedNotice.count(), 0);
+  await restoreMember();
+  await newItem.click({ timeout: 25000 });
+  assert.equal(await memberTitle.inputValue(), "");
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await revokeMember();
   await memberPage.close();
+  console.log("Work draft revocation, recovery, stale revision, discard, logout, account switch and reload checks passed");
   const prerequisite = await createFixture({ title: "Required ticket" });
   const parent = await createFixture({ title: "Parent story", type: "story" });
   const blocked = await createFixture({ title: "Blocked browser ticket", prerequisiteIds: [prerequisite.id] });
@@ -291,6 +407,26 @@ try {
   const stored = await (await page.request.get(root + "/" + concurrent.id, { headers: auth })).json();
   assert.equal(stored.title, "Saved in first context");
   await concurrentPage.close();
+
+  const movePath = root + "/" + concurrent.id;
+  const move = page.getByLabel("Move Saved in first context", { exact: true });
+  let failedMove = false;
+  await page.route(movePath, route => {
+    if (failedMove || route.request().method() !== "PATCH") return route.continue();
+    failedMove = true;
+    return route.fulfill({ status: 503, json: { message: "Fixture mutation failure" } });
+  });
+  await move.selectOption("in_progress");
+  const moveAlert = page.getByRole("alert").filter({ hasText: "Fixture mutation failure" });
+  await moveAlert.waitFor();
+  const nextGraph = page.waitForResponse(response => response.url() === root && response.request().method() === "GET");
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  assert.equal((await nextGraph).status(), 200);
+  assert.equal(await moveAlert.isVisible(), true);
+  assert.equal(await move.inputValue(), "backlog");
+  await move.selectOption("in_progress");
+  await moveAlert.waitFor({ state: "hidden" });
+  await page.locator('.wm-lane[data-status="in_progress"]').getByLabel("Move Saved in first context", { exact: true }).waitFor();
 
   let failedRead = false;
   await page.route(root, route => {

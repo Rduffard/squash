@@ -29,3 +29,20 @@ export function draftFor({ id, version, ...item } = {}) {
 
 export const optionMap = (items, name = itemLabel) =>
    Object.fromEntries(items.map(item => [item.id, name(item)]));
+
+export function canRecoverDraft(model, snapshot) {
+  if (!model?.actorId || model.actorId !== snapshot.actorId) return false;
+  if (model.role === "owner") return true;
+  if (model.role !== "worker") return false;
+  if (!snapshot.id) return true;
+  const item = model.items.find(item => item.id === snapshot.id);
+  return Boolean(item && item.assigneeId === model.actorId && !planningTypes.has(item.type));
+}
+
+export function accessDenied(error) {
+  return [401, 403, 404].includes(error.status);
+}
+
+export function projectAccessLost(error) {
+  return error.status === 401 || (error.status === 404 && error.message === "Project not found");
+}

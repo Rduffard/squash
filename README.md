@@ -220,3 +220,13 @@ but designed with scalable SaaS architecture in mind.
 Open **Work** from the dashboard or **Manage work** on a project. The Kanban and Work Tree use the same work API under `/squash/projects/:projectId/work`. Existing QA defects stay in the Defects view and can be linked to a work bug.
 
 This repository exports the shared Work Management component and its API client through package exports. Ops pins a source revision in its lockfile and supplies the Crossworld API URL and the signed-in user’s bearer token. When the shared frontend changes, update the Ops dependency to the new Squash commit and publish an Ops release.
+
+### Retained Work drafts
+
+If Squash detects that project access has changed while a Work form contains unsaved changes, it closes the editor and hides the protected project. The draft stays in memory in the authenticated Work page. Squash scopes it to the account and project and, for edits, to the original ticket and revision. It retains one open draft per project, including form fields and unposted comment text. File selections are excluded.
+
+After permissions return, **Recover draft** checks current access before opening the editor. **Discard draft** clears the retained copy. Closing a recovered editor leaves it available for another explicit recovery. Saving or posting a recovered draft requires a separate action. Squash checks current permissions and the ticket revision before sending that action. A revision conflict preserves your edits for review and lets you discard them and load the current ticket. The server independently enforces membership, role, ticket revisions and workflow rules when handling writes.
+
+Retention lasts while the same account keeps this Work page mounted. Reloading, closing the tab, leaving Work, logging out or switching accounts clears the retained draft. Recovery ends with the browser process and cannot move between tabs or devices. The draft recovery feature writes nothing to browser storage. An explicitly submitted new ticket still uses the existing session-scoped retry record if the result is ambiguous.
+
+Squash detects remote membership changes through its normal foreground refreshes and polls. The server denies new protected requests after revocation. Already-authorized requests may finish during detection, and previously delivered data cannot be recalled from outside the application interface.

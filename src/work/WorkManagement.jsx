@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
-import { itemLabel, optionMap, planningTypes, priorities, statuses, types } from "./workModel.js";
+import { accessDenied, canRecoverDraft, itemLabel, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
 import { ProjectMembers, ProjectVisibility } from "./ProjectAccess.jsx";
 import "./work.css";
 
@@ -220,7 +220,10 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root }) {
   </WorkDialog>;
 }
 
-function ProjectWorkspace({ api, project, view, onCreated }) {
+function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, onUnavailable }) {
+  const projectId = project._id;
+  const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
+  const checkpoint = useCallback(value => keepDraft(projectId, value), [keepDraft, projectId]);
   const root = "/squash/projects/" + project._id + "/work";
   const [model, setModel] = useState(null);
   const [defects, setDefects] = useState([]);
@@ -237,6 +240,11 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
   const [projectSettings, setProjectSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [recovering, setRecovering] = useState(false);
+  const recoveryRequest = useRef(null);
+  useLayoutEffect(() => () => recoveryRequest.current?.abort(), [api, root]);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recovered, setRecovered] = useState(null);
   const refreshData = useCallback(() => setRefresh(value => value + 1), []);
 
   useEffect(() => {
@@ -249,14 +257,17 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
         const data = await api(root, { signal: controller.signal });
         if (!controller.signal.aborted && request === sequence) {
           setModel(data);
+          if (data.role && !["owner", "worker"].includes(data.role)) {
+            setSelection(previous => previous?.editable ? null : previous);
+            setProjectSettings(false);
+          }
           setError("");
         }
       } catch (failure) {
         if (!controller.signal.aborted && request === sequence) {
-          if ([401, 403, 404].includes(failure.status)) {
-            setModel(null);
-            setSelection(null);
-            setProjectSettings(false);
+          if (accessDenied(failure)) {
+            onUnavailable(projectId);
+            return;
           }
           setError(failure.message);
         }
@@ -272,9 +283,11 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
       window.removeEventListener("focus", load);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [api, root, refresh]);
+  }, [api, root, refresh, onUnavailable, projectId]);
 
+  const canRead = Boolean(model);
   useEffect(() => {
+    if (!canRead) return;
     const controller = new AbortController();
     let sequence = 0;
     async function loadDefects() {
@@ -299,7 +312,7 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
       clearInterval(timer);
       window.removeEventListener("focus", loadDefects);
     };
-  }, [api, project._id, refresh]);
+  }, [api, project._id, refresh, canRead]);
 
   function dismissMutation(key) {
     setMutationErrors(previous => {
@@ -316,6 +329,7 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
       await api(root + "/" + item.id, { method: "PATCH", body: { ...patch, version: item.version } });
       dismissMutation(key);
     } catch (failure) {
+      if (projectAccessLost(failure)) { closeUnavailable(); return; }
       setMutationErrors(previous => ({
         ...previous, [key]: { title: item.title, message: failure.message },
       }));
@@ -343,9 +357,45 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
     (view === "tree" || itemType || !planningTypes.has(item.type)));
   const sprintSelected = Boolean(sprint && sprint !== "unscheduled");
   const canCreate = !model.role || ["owner", "worker"].includes(model.role);
-  const create = canCreate ? defaults => {
+  const offer = !selection && snapshot && canRecoverDraft(model, snapshot) &&
+    (!project.role || ["owner", "worker"].includes(project.role));
+  async function recover() {
+    recoveryRequest.current?.abort();
+    const controller = new AbortController();
+    recoveryRequest.current = controller;
+    setRecovering(true);
+    setRecoveryError("");
+    try {
+      const fresh = await api(root, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setModel(fresh);
+      if (!canRecoverDraft(fresh, snapshot)) {
+        setRecoveryError("Your current permissions do not allow draft recovery.");
+        return;
+      }
+      const item = snapshot.id ? fresh.items.find(entry => entry.id === snapshot.id) : snapshot.draft;
+      if (!item) {
+        setRecoveryError("The original item is unavailable.");
+        return;
+      }
+      setRecovered(snapshot);
+      setSelection({ ...item, editable: true });
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (accessDenied(failure)) onUnavailable(projectId);
+      else setRecoveryError(failure.message);
+    } finally {
+      if (recoveryRequest.current === controller) setRecovering(false);
+    }
+  }
+  function open(item) {
+    if (offer) return;
+    setRecovered(null);
+    setSelection({ ...item, editable: canCreate });
+  }
+  const create = canCreate && !offer ? defaults => {
     const type = defaults.type || itemType || "task";
-    setSelection({ type, sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults });
+    open({ type, sprintId: sprintSelected && type !== "sprint" ? sprint : null, ...defaults });
   } : null;
   const progress = sprintSelected ? (items.get(sprint)?.revalidationIds ? items.get(sprint).progress : sprintProgress(model.items, sprint)) : model.progress;
 
@@ -358,6 +408,13 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
         {create && <button type="button" className="wm-primary" onClick={() => create({})}>+ New item</button>}
       </div>
     </div>
+    {offer && <div className="wm-actions" role="group" aria-label="Retained draft">
+      <p>Unsaved work is available. Recover it to continue editing or discard it.</p>
+      <button type="button" disabled={recovering} onClick={recover}>Recover draft</button>
+      <button type="button" disabled={recovering} onClick={() => { checkpoint(null); setRecoveryError(""); }}>Discard draft</button>
+    </div>}
+    {!selection && snapshot && snapshot.actorId === model.actorId && !offer && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
+    {recoveryError && <p role="alert">{recoveryError}</p>}
     <div className="wm-filters">
       <input type="search" placeholder="Search work…" aria-label="Search work" value={search}
         onChange={event => setSearch(event.target.value)} />
@@ -378,10 +435,17 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
       <p key={key} className="wm-error" role="alert">{failure.title}: {failure.message} <button type="button"
         onClick={() => dismissMutation(key)}>Dismiss</button></p>)}
     {view === "board" ?
-      <Kanban {...{ visible, items, people, change, create }} edit={setSelection} disabled={busy || !canCreate} allowDrop={!busy && canCreate} /> :
-      <WorkTree {...{ visible, items, create }} all={model.items} edit={setSelection} />}
-    {selection && <WorkEditor {...{ selection, model, defects, api, root }}
-      onChanged={refreshData} onClose={() => setSelection(null)} />}
+      <Kanban {...{ visible, items, people, change, create }} edit={open} disabled={busy || !canCreate} allowDrop={!busy && canCreate} /> :
+      <WorkTree {...{ visible, items, create }} all={model.items} edit={open} />}
+    {selection && <WorkEditor {...{ selection, model, defects, api, root, recovered }}
+      onDraft={selection.editable ? checkpoint : undefined}
+      onUnavailable={closeUnavailable} onChanged={refreshData}
+      onRecoveryDenied={fresh => { setModel(fresh); setRecovered(null); setSelection(null); }}
+      onDismiss={recovered ? () => { setRecovered(null); setSelection(null); } : undefined} onClose={() => {
+        if (selection.editable) checkpoint(null);
+        setRecovered(null);
+        setSelection(null);
+      }} />}
     {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} onChanged={refreshData}
       onClose={() => setProjectSettings(false)} />}
   </>;
@@ -389,6 +453,20 @@ function ProjectWorkspace({ api, project, view, onCreated }) {
 
 export default function WorkManagement({ api, initialProjectId = "", linkedProject, projectsLink, onProjectsChanged, onSignOut }) {
   const [projects, setProjects] = useState(null);
+  const [drafts, setDrafts] = useState({});
+  const keepDraft = useCallback((id, value) => {
+    setDrafts(previous => {
+      if (value) return { ...previous, [id]: value };
+      if (!previous[id]) return previous;
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+  }, []);
+  const onUnavailable = useCallback(id => {
+    setProjects(previous => previous && previous.filter(project => project._id !== id));
+    setRequest(value => value + 1);
+  }, []);
   const [selectedId, setProjectId] = useState(initialProjectId);
   const projectId = linkedProject ? initialProjectId : selectedId;
   const [view, setView] = useState("board");
@@ -421,6 +499,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
     };
   }, [api, request]);
 
+  const hasUnavailableDraft = projects && Object.keys(drafts).some(id => !projects.some(item => item._id === id));
   const project = projectId ? projects?.find(item => item._id === projectId) : projects?.[0];
   function onCreated(created) {
     setProjectId(created._id);
@@ -454,10 +533,11 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
     </nav>
     {error ? <p className="wm-error" role="alert">{error} <button type="button" onClick={() => setRequest(value => value + 1)}>Retry</button></p> :
       !projects ? <p className="wm-empty" role="status">Loading projects…</p> : null}
+    {hasUnavailableDraft && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {projects && !project && (projectId
       ? <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>
       : <p className="wm-empty">Create a project to start organizing your work.</p>)}
-    {project && <ProjectWorkspace key={project._id} {...{ api, project, view, onCreated }} />}
+    {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")} {...{ api, project, view, onCreated, keepDraft, onUnavailable }} snapshot={drafts[project._id]} />}
     {addingProject && <ProjectDialog {...{ api, onCreated }} onClose={() => setAddingProject(false)} />}
   </section>;
 }
