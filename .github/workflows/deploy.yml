@@ -25,7 +25,7 @@ jobs:
       DEPLOY_HOST: ${{ secrets.VM_HOST }}
       DEPLOY_USER: ${{ secrets.VM_USER }}
       DEPLOY_PATH: /var/www/squash
-      SQUASH_BACKEND_REVISION: ca3049b49f42f72664f9521d1d5f4f65a9a93e8b
+      SQUASH_BACKEND_REVISION: f67de3b84b9619ca1ba2fd8eda4fe7d04d60ae49
 
     steps:
       - name: Checkout repo
@@ -64,8 +64,15 @@ jobs:
 
       - name: Require the tested backend in production
         run: |
-          curl -fsS --retry 3 -D - -o /dev/null https://api.crossworldcreative.com/healthz |
-            tr -d '\r' | grep -Fix "x-crossworld-revision: $SQUASH_BACKEND_REVISION"
+          for attempt in {1..80}; do
+            if curl -fsS --max-time 5 -D - -o /dev/null https://api.crossworldcreative.com/healthz |
+              tr -d '\r' | grep -Fix "x-crossworld-revision: $SQUASH_BACKEND_REVISION"; then
+              exit 0
+            fi
+            sleep 7
+          done
+          echo "::error::The tested backend revision is not live."
+          exit 1
 
       - name: Build app
         run: |
