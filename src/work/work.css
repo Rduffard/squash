@@ -269,3 +269,9 @@
   .wm-tree-row { grid-template-columns: 44px minmax(0, 1fr) 44px; }
   .wm-attachment { flex-wrap: wrap; }
 }
+
+.wm-verification { padding: 0 16px; }
+.wm-verification .wm-form { padding-inline: 0; }
+.wm-verification fieldset { min-inline-size: 0; display: grid; gap: 8px; border: 1px solid var(--wm-line); border-radius: 8px; }
+.wm-verification legend { max-inline-size: 100%; overflow-wrap: anywhere; }
+.wm-verification p { overflow-wrap: anywhere; }

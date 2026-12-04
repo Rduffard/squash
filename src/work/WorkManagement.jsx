@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select, WorkDialog } from "./WorkEditor.jsx";
 import { accessDenied, canRecoverDraft, itemLabel, optionMap, planningTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
-import { ProjectMembers, ProjectVisibility } from "./ProjectAccess.jsx";
+import { ProjectMembers, ProjectVisibility, ProjectVerificationPolicy, ProjectWorkflowTemplates } from "./ProjectAccess.jsx";
 import "./work.css";
 
 function Progress({ progress, label = "Work complete" }) {
@@ -170,12 +170,14 @@ function sprintProgress(items, id) {
   return { done: assigned.filter(item => item.complete).length, total: assigned.length };
 }
 
-function ProjectDialog({ api, onClose, onCreated, onChanged, project, root }) {
+function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, people, policy }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState(project ? "member" : "project");
   const member = mode === "member";
   const visibility = mode === "visibility";
+  const verification = mode === "verification";
+  const templates = mode === "templates";
   const managed = Boolean(project?.role);
 
   async function submit(event) {
@@ -201,10 +203,16 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root }) {
     {project && <nav className="wm-tabs wm-dialog-tabs" aria-label="Project settings">
       <button type="button" aria-pressed={member} onClick={() => { setMode("member"); setError(""); }}>Members</button>
       <button type="button" aria-pressed={mode === "edit"} onClick={() => { setMode("edit"); setError(""); }}>Project details</button>
+      {managed && <button type="button" aria-pressed={verification}
+        onClick={() => { setMode("verification"); setError(""); }}>Verification</button>}
+      {policy?.revision > 0 && <button type="button" aria-pressed={templates}
+        onClick={() => { setMode("templates"); setError(""); }}>Workflow templates</button>}
       {managed && <button type="button" aria-pressed={visibility} onClick={() => { setMode("visibility"); setError(""); }}>Visibility</button>}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
     {managed && member ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
+      templates ? <ProjectWorkflowTemplates api={api} root={root} people={people} /> :
+      verification ? <ProjectVerificationPolicy api={api} project={project} onChanged={onChanged} /> :
       visibility ? <ProjectVisibility api={api} project={project} onChanged={result => { onCreated(result); onChanged(); }} /> :
     <form key={mode} className="wm-form wm-form--single" onSubmit={submit}>
       {member ? <label>Crossworld account email<input type="email" name="email" required autoFocus /></label> :
@@ -446,7 +454,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
         setRecovered(null);
         setSelection(null);
       }} />}
-    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} onChanged={refreshData}
+    {projectSettings && <ProjectDialog {...{ api, project, root, onCreated }} people={model.people} policy={model.policy} onChanged={refreshData}
       onClose={() => setProjectSettings(false)} />}
   </>;
 }

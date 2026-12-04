@@ -511,6 +511,77 @@ try {
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   }
 
+  const policyProject = await page.request.post(projectList, { headers: auth, data: { name: "Disposable policy project" } });
+  assert.equal(policyProject.status(), 201);
+  const policyProjectId = (await policyProject.json())._id;
+  const policyPath = origin + "/dashboard/work/" + policyProjectId;
+  const policyRoot = projectList + "/" + policyProjectId;
+  await page.goto(policyPath);
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await settings.getByRole("button", { name: "Verification", exact: true }).click();
+  await settings.getByLabel("Preset").selectOption("autonomous");
+  assert.equal(await settings.getByLabel("Verification requirement").inputValue(), "self_permitted");
+  assert.equal(await settings.getByLabel("Acceptance requirement").inputValue(), "automatic");
+  await settings.getByRole("button", { name: "Save verification policy" }).click();
+  await settings.getByText("Verification policy saved.").waitFor();
+  await settings.getByRole("button", { name: "Close dialog" }).click();
+  const itemResponse = await page.request.post(policyRoot + "/work", { headers: auth, data: {
+    title: "Verify on a narrow screen", status: "review", criteria: [{ text: "The verification dialog fits", done: false }],
+  } });
+  assert.equal(itemResponse.status(), 201);
+  const policyItem = await itemResponse.json();
+  await mobile.setViewportSize({ width: 320, height: 844 });
+  await mobile.goto(policyPath);
+  await mobile.getByRole("button", { name: policyItem.title, exact: true }).tap();
+  const verificationDialog = mobile.getByRole("dialog");
+  await verificationDialog.getByRole("button", { name: "Verification", exact: true }).tap();
+  await verificationDialog.getByLabel("Tested revision").fill("disposable-browser-pair");
+  await verificationDialog.getByLabel("Functional result").selectOption("pass");
+  await verificationDialog.getByLabel("Functional evidence").fill("Checked the verification form at 320 CSS pixels");
+  const criterion = verificationDialog.locator("fieldset").filter({ hasText: "The verification dialog fits" });
+  await criterion.getByRole("combobox").selectOption("pass");
+  await criterion.getByRole("textbox").fill("Dialog width matches the viewport");
+  assert.ok(await verificationDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await verificationDialog.getByRole("button", { name: "Record verification" }).tap();
+  await verificationDialog.getByText(/Self-verification.*disposable-browser-pair/).waitFor();
+  const completed = await (await mobile.request.get(policyRoot + "/work/" + policyItem.id, { headers: auth })).json();
+  assert.equal(completed.status, "done");
+  assert.equal(completed.verification.method, "self_verification");
+
+  await page.goto(policyPath);
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await settings.getByRole("button", { name: "Workflow templates", exact: true }).click();
+  await settings.getByLabel("Workflow name").fill("feature");
+  const fields = settings.locator("fieldset");
+  for (const [index, title] of ["Build the browser feature", "Check the browser feature"].entries()) {
+    await fields.nth(index).getByLabel("Assignment title").fill(title);
+    await fields.nth(index).getByRole("combobox").first().selectOption(project.owner);
+  }
+  await settings.getByRole("button", { name: "Save workflow template" }).click();
+  await settings.getByText("Workflow template saved.").waitFor();
+  await settings.getByRole("button", { name: "Close dialog" }).click();
+  const featureResponse = await page.request.post(policyRoot + "/work", {
+    headers: auth, data: { title: "Feature with separate assignments", type: "story" },
+  });
+  assert.equal(featureResponse.status(), 201);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByRole("button", { name: "Feature with separate assignments", exact: true }).click();
+  await settings.getByRole("button", { name: "Verification", exact: true }).click();
+  await settings.getByLabel("Workflow template").selectOption("feature");
+  await settings.getByRole("button", { name: "Create Engineering and QA assignments" }).click();
+  await settings.getByText(/Build the browser feature/).waitFor();
+  await settings.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Build the browser feature", exact: true }).click();
+  await settings.getByRole("button", { name: "Verification", exact: true }).click();
+  await settings.getByRole("button", { name: "Claim assignment", exact: true }).click();
+  await settings.getByLabel("Delivered revision").fill("browser-workflow-revision");
+  await settings.getByLabel("Implementation and developer test evidence").fill("Browser workflow fixture delivered");
+  await settings.getByRole("button", { name: "Deliver Engineering work", exact: true }).click();
+  await settings.getByRole("button", { name: "History", exact: true }).click();
+  await settings.getByText(/browser-workflow-revision/).waitFor();
+  const eligible = await (await page.request.get(policyRoot + "/work/eligible", { headers: auth })).json();
+  assert.deepEqual(eligible.map(item => item.workflow.kind), ["qa"]);
+
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

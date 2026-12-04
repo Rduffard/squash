@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import WorkVerification from "./WorkVerification.jsx";
 import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, statuses, types } from "./workModel.js";
 
 export function Select({ options, placeholder, ...props }) {
@@ -55,8 +56,25 @@ function WorkHistory({ detail, people, items }) {
         {" "}{({ created: "created this item", updated: "edited this item",
           commented: "added a comment", attached: "added an attachment",
           revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
+          workflow_qa_passed: "recorded a passing QA assignment",
+          workflow_applied: "applied a workflow template",
+          claimed: "claimed this assignment",
+          delivered: "delivered Engineering work",
+          correction_requested: "requested a correction",
+          verification_recorded: entry.method === "independent_qa" ? "recorded independent QA" : "recorded self-verification",
+          verification_invalidated: "invalidated current verification",
+          accepted: entry.method === "automatic" ? "triggered automatic acceptance" : "accepted this work as owner",
           revalidated: "revalidated this item" })[entry.type]}
         <time dateTime={entry.at}>{formatDate(entry.at)}</time>
+        {entry.type === "delivered" && <p>{entry.testedRevision} &middot; {entry.evidence}</p>}
+        {entry.type === "verification_recorded" && <>
+          <p>{entry.outcome === "pass" ? "Passed" : "Failed"} ? {entry.testedRevision}</p>
+          <p>{entry.evidence}</p>
+          {entry.automatedEvidence && <p>Automated test evidence ? {entry.automatedEvidence}</p>}
+          <ul>{entry.criteria.map((criterion, index) => <li key={index}>
+            {criterion.text} ? {criterion.result} ? {criterion.evidence}
+          </li>)}</ul>
+        </>}
         {entry.changes && <ul>{Object.entries(entry.changes).map(([key, change]) =>
           <li key={key}>{fields[key] || key} · {display(change.from)} → {display(change.to)}</li>)}</ul>}
       </li>)}
@@ -156,7 +174,8 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
   const others = model.items.filter(item => item.id !== id);
   const parents = others.filter(item => parentTypes[draft.type].includes(item.type));
   const current = model.items.find(item => item.id === id);
-  const recentActivity = current?.activityCount;
+  const graphRevision = model.revision;
+  const accessRevision = model.accessRevision;
 
   useEffect(() => {
     if (!id) return;
@@ -171,7 +190,7 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
       else setDetailError(failure.message);
     });
     return () => controller.abort();
-  }, [id, api, root, recentActivity, detailRequest, onUnavailable]);
+  }, [id, api, root, graphRevision, accessRevision, detailRequest, onUnavailable]);
 
   function field(key, value) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -255,7 +274,7 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
 
   return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} onClose={() => { if (!saving.current) onDismiss(); }} wide>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
-      {[["details", "Details"], ["discussion", "Discussion"], ["history", "History"]].map(([key, name]) =>
+      {[["details", "Details"], ["discussion", "Discussion"], ...(model.policy?.revision ? [["verification", "Verification"]] : []), ["history", "History"]].map(([key, name]) =>
         <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{name}</button>)}
     </nav>}
     {error && <p className="wm-error" role="alert">{error}</p>}
@@ -266,11 +285,12 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
       {!!current.revalidationIds?.length && <>
         <span>Revalidation required ({[...new Set([...current.revalidationIds, ...current.waitingOn])]
           .map(key => others.find(item => item.id === key)?.title || key).join(", ")})</span>
-        <button type="button" disabled={busy || current.waitingOn.length > 0} onClick={() => run(async () => {
+        {model.policy?.revision && <span>Once prerequisites are complete, move this item to Review and record fresh verification.</span>}
+        {!model.policy?.revision && <button type="button" disabled={busy || current.waitingOn.length > 0} onClick={() => run(async () => {
           await api(root + "/" + id, { method: "PATCH", body: { version: current.version, revalidate: true } });
           onChanged();
           onClose();
-        })}>Revalidate</button>
+        })}>Revalidate</button>}
       </>}
     </div>}
     {recovered && <p role="status">Draft recovered. Review your changes before submitting.</p>}
@@ -300,7 +320,8 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
           }));
         }} />
       </label>
-      <label>Status<Select aria-label="Status" options={statuses} disabled={current?.automaticCompletion && current.complete}
+      <label>Status<Select aria-label="Status" options={model.policy?.revision && draft.status !== "done" && !current?.complete
+        ? Object.fromEntries(Object.entries(statuses).filter(([key]) => key !== "done")) : statuses} disabled={current?.automaticCompletion && current.complete}
         value={current?.automaticCompletion && current.complete ? "done" : draft.status} onChange={event => field("status", event.target.value)} /></label>
       <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
       <label>Assignee<Select placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
@@ -383,6 +404,14 @@ export default function WorkEditor({ selection, model, defects, api, root, recov
       <input ref={file} hidden type="file" onChange={attach} />
       <button type="button" disabled={busy} onClick={() => file.current.click()}>+ Attach file (up to 5 MiB)</button>
     </div>}
+    {section === "verification" && detail && <WorkVerification key={detail.version + "-" + detail.policy?.revision}
+      detail={detail} role={model.role} actorId={model.actorId} root={root} api={api} items={model.items}
+      submit={(action, body, onSuccess) => run(async () => {
+        const result = await request(root + "/" + id + "/" + action, { method: "POST", body });
+        onSuccess?.(result);
+        setDetailRequest(value => value + 1);
+        onChanged();
+      })} busy={busy} />}
     {section === "history" && (detail ?
       <WorkHistory detail={detail} people={people} items={model.items} /> : <p className="wm-muted">Loading history…</p>)}
   </WorkDialog>;
