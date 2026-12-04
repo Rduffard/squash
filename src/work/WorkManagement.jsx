@@ -39,7 +39,7 @@ function Card({ item, people, items, edit, change, disabled, setDragging }) {
   }} onDragEnd={() => setDragging(null)}>
     <div className="wm-card-top">
       <span className="wm-type" data-type={item.type}>{types[item.type]}</span>
-      <small title="Drag to move"><span aria-hidden="true">â ¿ </span>#{item.number}</small>
+      <small title="Drag to move"><span aria-hidden="true">⠿ </span>#{item.number}</small>
     </div>
     <button type="button" className="wm-item-title" onClick={() => edit(item)}>{item.title}</button>
     {item.parentId && <div className="wm-parent">{items.get(item.parentId)?.title}</div>}
@@ -205,7 +205,7 @@ function WorkTree({ visible, all, items, edit, create }) {
                 if (next.has(item.id)) next.delete(item.id);
                 else next.add(item.id);
                 return next;
-              })}>{open ? "â–¾" : "â–¸"}</button> : <span className="wm-tree-toggle" />}
+              })}>{open ? "▾" : "▸"}</button> : <span className="wm-tree-toggle" />}
             <span className="wm-type" data-type={item.type}>{types[item.type]}</span>
             <button type="button" onClick={() => edit(item)} className="wm-item-title">{itemLabel(item)}</button>
             <span className="wm-tree-state">{item.complete || item.status === "done" || item.waitingOn.length || item.readyToStart
@@ -423,7 +423,7 @@ function ProjectWorkspace({ api, project, view, setView, onCreated, snapshot, ke
   }
 
   if (!model) return <div className="wm-empty" role={error ? "alert" : "status"}>
-    {error || "Loading project workâ€¦"} {error && <button onClick={() => { setError(""); refreshData(); }}>Retry</button>}
+    {error || "Loading project work…"} {error && <button onClick={() => { setError(""); refreshData(); }}>Retry</button>}
   </div>;
 
   const people = optionMap(model.people, person => person.name);
@@ -532,7 +532,7 @@ function ProjectWorkspace({ api, project, view, setView, onCreated, snapshot, ke
     {!overview && !reports && <div className="wm-filters">
       {view === "bugs" && <Select aria-label="Filter by bug status" placeholder="Needs development" options={{ all: "All bug statuses", ...bugStatuses }}
         value={bugStatus} onChange={event => setBugStatus(event.target.value)} />}
-      <input type="search" placeholder="Search workâ€¦" aria-label="Search work" value={search}
+      <input type="search" placeholder="Search work…" aria-label="Search work" value={search}
         onChange={event => setSearch(event.target.value)} />
       <Select placeholder="All priorities" options={priorities} aria-label="Filter by priority" value={priority}
         onChange={event => setPriority(event.target.value)} />
@@ -663,7 +663,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
       </div>
     </header>
     {error ? <p className="wm-error" role="alert">{error} <button type="button" onClick={() => setRequest(value => value + 1)}>Retry</button></p> :
-      !projects ? <p className="wm-empty" role="status">Loading projectsâ€¦</p> : null}
+      !projects ? <p className="wm-empty" role="status">Loading projects…</p> : null}
     {hasUnavailableDraft && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {projects && !project && (projectId
       ? <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>

@@ -523,7 +523,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
       }}>
         <label>Tested revision<input name="testedRevision" maxLength={300} required
           defaultValue={implementation?.revision || ""} readOnly={detail.type === "bug"} /></label>
-        <label>Result<Select name="outcome" options={{ pass: "Pass", fail: "Fail" }} /></label>
+        <label>Result<Select name="outcome" aria-label="Result" options={{ pass: "Pass", fail: "Fail" }} /></label>
         <label>QA evidence<textarea name="evidence" required maxLength={4000} /></label>
         <button className="wm-primary" disabled={busy}>{resultOperation ? "Retry verification" : "Record verification"}</button>
       </form>}
