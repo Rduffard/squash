@@ -202,3 +202,10 @@
     justify-content: space-between;
   }
 }
+
+.bug__quality-form { display: grid; gap: 12px; margin-block: 16px; }
+.bug__quality-form label { display: grid; gap: 4px; min-width: 0; }
+.bug__quality-form :is(select, input, textarea) { max-width: 100%; }
+.bug__quality-form textarea { min-height: 80px; }
+.bug__quality-form button { justify-self: start; }
+.bug__quality-history { display: grid; gap: 12px; padding-inline-start: 24px; overflow-wrap: anywhere; }

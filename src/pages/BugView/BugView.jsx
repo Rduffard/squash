@@ -4,9 +4,10 @@ import StatusBadge from "../../components/squash/StatusBadge/StatusBadge.jsx";
 import PriorityTag from "../../components/squash/PriorityTag/PriorityTag.jsx";
 import Button from "../../components/common/Button/Button.jsx";
 import Tabs from "../../components/common/Tabs/Tabs.jsx";
+import DefectQuality from "./DefectQuality.jsx";
 import "./BugView.css";
 
-export default function BugView({ bugs = [], projects = [] }) {
+export default function BugView({ bugs = [], projects = [], updateBug }) {
   const { bugId } = useParams();
   const navigate = useNavigate();
 
@@ -172,13 +173,7 @@ export default function BugView({ bugs = [], projects = [] }) {
           )}
 
           {activeTab === "activity" && (
-            <section className="bug__activity bug__tab-panel">
-              <h2 className="bug__activity-title">Activity</h2>
-              <p className="bug__activity-text">
-                Comments, history, and status changes for this bug will appear
-                here in a future version of Squash.
-              </p>
-            </section>
+            <DefectQuality key={bug._id} bug={bug} updateBug={updateBug} />
           )}
         </>
       )}

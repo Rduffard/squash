@@ -582,6 +582,42 @@ try {
   const eligible = await (await page.request.get(policyRoot + "/work/eligible", { headers: auth })).json();
   assert.deepEqual(eligible.map(item => item.workflow.kind), ["qa"]);
 
+  const standalone = await page.request.post(origin + "/squash/bugs", { headers: auth, data: {
+    projectId: policyProjectId, title: "Standalone QA browser fixture",
+  } });
+  assert.equal(standalone.status(), 201);
+  const standaloneBug = await standalone.json();
+  const qualityPath = origin + "/squash/bugs/" + standaloneBug._id + "/quality";
+  await page.goto(origin + "/dashboard/bugs/" + standaloneBug._id);
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await page.getByRole("heading", { name: "QA activity" }).waitFor();
+  const decision = page.getByLabel("QA transition");
+  await decision.selectOption("accepted");
+  const raceWinner = await page.request.patch(qualityPath, { headers: auth, data: {
+    state: "accepted", severity: "major", priority: "medium", revision: 0,
+  } });
+  assert.equal(raceWinner.status(), 200);
+  await page.getByRole("button", { name: "Save QA decision", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "latest QA state is loading" }).waitFor();
+  await decision.selectOption("assigned");
+  for (const state of ["assigned", "correction", "retest", "verified", "closed"]) {
+    await decision.selectOption(state);
+    if (state === "verified") {
+      await page.getByLabel("Tested revision").fill("standalone-retest-revision");
+      await page.getByLabel("QA evidence or reason").fill("Observed the expected behavior after correction");
+    }
+    const mutation = page.waitForResponse(response => response.url() === qualityPath && response.request().method() === "PATCH");
+    await page.getByRole("button", { name: "Save QA decision", exact: true }).click();
+    assert.equal((await mutation).status(), 200);
+    await page.getByText("QA workflow updated.", { exact: true }).waitFor();
+  }
+  const history = page.getByRole("list", { name: "Quality history" });
+  await history.getByText("Self-verification", { exact: true }).waitFor();
+  await history.getByText("Tested revision standalone-retest-revision", { exact: true }).waitFor();
+  const assignmentLink = policyPath + "?item=" + eligible[0].id;
+  await mobile.goto(assignmentLink);
+  await mobile.getByRole("dialog").getByRole("heading", { name: "Work item #" + eligible[0].number }).waitFor();
+
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

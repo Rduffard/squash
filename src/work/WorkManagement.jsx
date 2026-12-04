@@ -228,7 +228,7 @@ function ProjectDialog({ api, onClose, onCreated, onChanged, project, root, peop
   </WorkDialog>;
 }
 
-function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, onUnavailable }) {
+function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, onUnavailable, linkedItemId }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
   const checkpoint = useCallback(value => keepDraft(projectId, value), [keepDraft, projectId]);
@@ -244,7 +244,16 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   const [sprint, setSprint] = useState("");
   const [readiness, setReadiness] = useState("");
   const [itemType, setItemType] = useState("");
-  const [selection, setSelection] = useState(null);
+  const [manualSelection, setManualSelection] = useState(null);
+  const [dismissedLink, setDismissedLink] = useState("");
+  const linked = linkedItemId && model?.items.find(item => item.id === linkedItemId);
+  const selection = manualSelection || (linked && dismissedLink !== linkedItemId ? {
+    ...linked, editable: model.role === "owner" || (model.role === "worker" && linked.assigneeId === model.actorId),
+  } : null);
+  function setSelection(item) {
+    if (linkedItemId) setDismissedLink(linkedItemId);
+    setManualSelection(item);
+  }
   const [projectSettings, setProjectSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -266,7 +275,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
         if (!controller.signal.aborted && request === sequence) {
           setModel(data);
           if (data.role && !["owner", "worker"].includes(data.role)) {
-            setSelection(previous => previous?.editable ? null : previous);
+            setManualSelection(previous => previous?.editable ? null : previous);
             setProjectSettings(false);
           }
           setError("");
@@ -437,6 +446,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
       <Select placeholder={view === "tree" ? "All types" : "Delivery work"} options={types} aria-label="Filter by type"
         value={itemType} onChange={event => setItemType(event.target.value)} />
     </div>
+    {linkedItemId && !linked && <p role="status">Work item unavailable.</p>}
     {error && <p className="wm-error" role="alert">{error}</p>}
     {defectError && <p className="wm-error" role="alert">QA defects: {defectError}</p>}
     {Object.entries(mutationErrors).map(([key, failure]) =>
@@ -459,7 +469,7 @@ function ProjectWorkspace({ api, project, view, onCreated, snapshot, keepDraft, 
   </>;
 }
 
-export default function WorkManagement({ api, initialProjectId = "", linkedProject, projectsLink, onProjectsChanged, onSignOut }) {
+export default function WorkManagement({ api, initialProjectId = "", linkedItemId, linkedProject, projectsLink, onProjectsChanged, onSignOut }) {
   const [projects, setProjects] = useState(null);
   const [drafts, setDrafts] = useState({});
   const keepDraft = useCallback((id, value) => {
@@ -545,7 +555,7 @@ export default function WorkManagement({ api, initialProjectId = "", linkedProje
     {projects && !project && (projectId
       ? <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>
       : <p className="wm-empty">Create a project to start organizing your work.</p>)}
-    {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")} {...{ api, project, view, onCreated, keepDraft, onUnavailable }} snapshot={drafts[project._id]} />}
+    {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")} {...{ api, project, view, onCreated, keepDraft, onUnavailable, linkedItemId }} snapshot={drafts[project._id]} />}
     {addingProject && <ProjectDialog {...{ api, onCreated }} onClose={() => setAddingProject(false)} />}
   </section>;
 }
