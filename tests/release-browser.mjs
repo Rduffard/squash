@@ -482,20 +482,21 @@ try {
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   }
 
-  const fixture = await page.request.post(projectList, { headers: auth, data: { name: "Disposable QA project" } });
+  const fixtureName = "Disposable QA project";
+  const fixture = await page.request.post(projectList, { headers: auth, data: { name: fixtureName } });
   assert.equal(fixture.status(), 201);
   const fixtureId = (await fixture.json())._id;
-  const policyPath = origin + "/dashboard/work/" + fixtureId;
-  const policyRoot = projectList + "/" + fixtureId;
+  const fixturePath = origin + "/dashboard/work/" + fixtureId;
+  const fixtureRoot = projectList + "/" + fixtureId;
   const addTicket = async data => {
-    const response = await page.request.post(policyRoot + "/work", { headers: auth, data });
+    const response = await page.request.post(fixtureRoot + "/work", { headers: auth, data });
     assert.equal(response.status(), 201, await response.text());
     return response.json();
   };
   const engineeringTask = await addTicket({ title: "Implement fixture", status: "done" });
   const testingTask = await addTicket({ title: "Test fixture", discipline: "qa", status: "ready", prerequisiteIds: [engineeringTask.id] });
   const defect = await addTicket({ title: "CSV export drops a column", type: "bug", testingTaskId: testingTask.id });
-  await page.goto(policyPath);
+  await page.goto(fixturePath);
   const engineering = page.getByRole("group", { name: "Engineering", exact: true });
   const qa = page.getByRole("group", { name: "QA", exact: true });
   await qa.getByRole("button", { name: "Testing Tasks", exact: true }).click();
@@ -520,7 +521,7 @@ try {
   await transition("review", "first-revision");
 
   await mobile.setViewportSize({ width: 320, height: 844 });
-  await mobile.goto(policyPath);
+  await mobile.goto(fixturePath);
   await mobile.getByRole("group", { name: "QA", exact: true }).getByRole("button", { name: "Bug Validations", exact: true }).tap();
   await mobile.getByRole("button", { name: defect.title, exact: true }).tap();
   const mobileVerification = mobile.getByRole("dialog");
@@ -552,30 +553,30 @@ try {
   await settings.getByText(/Passed.*second-revision/).waitFor();
   await settings.getByText(/Failed.*first-revision/).waitFor();
   await settings.getByRole("button", { name: "Close dialog" }).click();
-  const results = await (await page.request.get(policyRoot + "/work", { headers: auth })).json();
+  const results = await (await page.request.get(fixtureRoot + "/work", { headers: auth })).json();
   assert.equal(results.items.find(item => item.id === defect.id).status, "done");
   assert.equal(results.items.length, 3);
 
-  const draftResponse = await page.request.post(policyRoot + "/work", {
+  const draftResponse = await page.request.post(fixtureRoot + "/work", {
     headers: auth, data: { title: "Disposable lifecycle ticket", description: "Clone fixture" },
   });
   assert.equal(draftResponse.status(), 201);
   const draftItem = await draftResponse.json();
-  const draftLink = policyPath + "?item=" + draftItem.id;
+  const draftLink = fixturePath + "?item=" + draftItem.id;
   await page.goto(draftLink);
   await settings.getByRole("heading", { name: "Work item #" + draftItem.number }).waitFor();
   await settings.getByRole("link", { name: "Work item link", exact: true }).waitFor();
-  const cloneResponse = page.waitForResponse(response => response.url() === policyRoot + "/work/" + draftItem.id + "/clone" &&
+  const cloneResponse = page.waitForResponse(response => response.url() === fixtureRoot + "/work/" + draftItem.id + "/clone" &&
     response.request().method() === "POST");
   await settings.getByRole("button", { name: "Clone ticket", exact: true }).click();
   const cloned = await cloneResponse;
   assert.equal(cloned.status(), 201, await cloned.text());
   assert.equal((await cloned.json()).title, "Copy of " + draftItem.title);
   await settings.waitFor({ state: "hidden" });
-  const copiedGraph = await (await page.request.get(policyRoot + "/work", { headers: auth })).json();
+  const copiedGraph = await (await page.request.get(fixtureRoot + "/work", { headers: auth })).json();
   assert.equal(copiedGraph.items.filter(item => item.title === "Copy of " + draftItem.title).length, 1);
   await page.goto(draftLink);
-  const archivedResponse = page.waitForResponse(response => response.url() === policyRoot + "/work/" + draftItem.id + "/archive" &&
+  const archivedResponse = page.waitForResponse(response => response.url() === fixtureRoot + "/work/" + draftItem.id + "/archive" &&
     response.request().method() === "PATCH");
   await settings.getByRole("button", { name: "Archive ticket", exact: true }).click();
   const archivedTicket = await archivedResponse;
@@ -589,7 +590,7 @@ try {
   await settings.waitFor({ state: "hidden" });
   await page.goto(draftLink);
   await page.getByText("Work item unavailable.", { exact: true }).waitFor();
-  await page.goto(policyPath);
+  await page.goto(fixturePath);
   await page.getByRole("button", { name: "Project settings", exact: true }).click();
   await settings.getByRole("button", { name: "Lifecycle", exact: true }).click();
   await settings.getByRole("button", { name: "Archive project", exact: true }).click();
@@ -611,14 +612,14 @@ try {
   await joining.getByLabel("Password").fill(credentials.password);
   await joining.locator('button[type="submit"]').click();
   await joining.getByRole("button", { name: "Accept project invitation", exact: true }).click();
-  await joining.waitForURL(policyPath);
+  await joining.waitForURL(fixturePath);
   await joining.getByLabel("Kanban board").waitFor();
   assert.ok(await joining.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
 
   await joining.goto(origin + "/dashboard/projects");
   await joining.getByText("Shared", { exact: true }).waitFor();
 
-  await page.goto(policyPath + "?item=" + defect.id);
+  await page.goto(fixturePath + "?item=" + defect.id);
   await settings.getByRole("button", { name: "Discussion", exact: true }).click();
   const upload = page.waitForResponse(response => response.url().endsWith(defect.id + "/attachments") && response.request().method() === "POST");
   await settings.locator('input[type="file"]').setInputFiles({
@@ -632,13 +633,13 @@ try {
   await joining.close();
 
   {
-    await page.goto(policyPath);
+    await page.goto(fixturePath);
     await page.getByLabel("Kanban board").waitFor();
     const beforeVolume = await page.evaluate(() => document.documentElement.scrollHeight);
     const demoItems = [];
     for (const status of ["backlog", "ready"]) {
       for (let index = 0; index < 14; index++) {
-        const response = await page.request.post(policyRoot + "/work", {
+        const response = await page.request.post(fixtureRoot + "/work", {
           headers: auth, data: { title: "Board sample " + status + " " + index, status },
         });
         assert.equal(response.status(), 201);
@@ -686,13 +687,13 @@ try {
     await settings.getByText("Demonstration published.").waitFor();
     const visitor = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await visitor.goto(origin + "/");
-    await visitor.getByRole("link", { name: "Explore Disposable policy project", exact: true }).click();
+    await visitor.getByRole("link", { name: "Explore " + fixtureName, exact: true }).click();
     const showcase = visitor.getByRole("region", { name: "Public demonstration work" });
     await showcase.getByRole("heading", { name: "#" + demoItems[0].number + " " + demoItems[0].title, exact: true }).waitFor();
     assert.equal(await showcase.getByRole("heading", { name: "#" + demoItems[1].number + " " + demoItems[1].title, exact: true }).count(), 0);
     await showcase.getByLabel("Find work").fill("ready");
     assert.equal(await showcase.getByRole("heading", { level: 3 }).count(), 1);
-    assert.equal((await visitor.request.get(policyRoot + "/work")).status(), 401);
+    assert.equal((await visitor.request.get(fixtureRoot + "/work")).status(), 401);
     await visitor.close();
   }
 
