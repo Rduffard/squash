@@ -19,7 +19,7 @@ function statusOf(item) {
 }
 
 function isOutstanding(item) {
-  return !item.archivedAt && !item.complete && !(item.type === "bug" && ["done", "rejected"].includes(item.status));
+  return !item.complete && !(item.type === "bug" && ["done", "rejected"].includes(item.status));
 }
 
 function blockedState(item) {
@@ -110,7 +110,7 @@ export default function DashboardHome({ projects = [], graphs = {}, actorId, loa
     return { done: counts.done + value.done, total: counts.total + value.total };
   }, { done: 0, total: 0 });
   const today = new Intl.DateTimeFormat("sv-SE").format(new Date());
-  const emptyStatus = missing || loading ? "Waiting for available project data." : "";
+  const emptyStatus = loading || refreshing ? "Waiting for project work…" : missing ? "Work summaries are incomplete." : "";
   const keyFor = ({ project, item }) => project._id + ":" + item.id;
 
   return <section className="dashboard">
