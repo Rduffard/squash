@@ -1,65 +1,14 @@
-/* src/pages/Projects/Projects.css */
-
 .projects-page {
   width: 100%;
-  max-width: 1200px;
-  padding: 16px 24px;
+  max-width: 1260px;
+  padding: 24px clamp(16px, 2.1vw, 34px);
 }
 
-.projects-page__header {
-  margin-bottom: 20px;
-
-  /* NEW */
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.projects-page__title {
-  font-size: 1.8rem;
-  font-weight: 600;
-  color: var(--color-text);
-  margin-bottom: 4px;
-}
-
-.projects-page__subtitle {
-  font-size: 0.95rem;
-  color: var(--color-text-muted);
-}
-
-.projects-page__empty {
-  font-size: 0.95rem;
-  color: var(--color-text-muted);
-}
-
-/* NEW: only if you use the wrapper div I suggested */
-.projects-page__empty-state {
-  margin-top: 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.projects-page__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px;
-}
-
-@media (max-width: 768px) {
-  .projects-page {
-    padding: 12px 16px;
-  }
-
-  /* Optional: stack header on small screens */
-  .projects-page__header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
+.projects-page__header { display: flex; align-items: start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 21px; }
+.projects-page__title { font-size: clamp(1.5rem, 3vw, 2.14rem); line-height: 1.12; letter-spacing: -.055em; margin-bottom: 7px; }
+.projects-page__subtitle, .projects-page__empty { font-size: .86rem; color: var(--color-text-muted); }
+.projects-page__header > button { border-radius: 8px; font-weight: 650; box-shadow: none; }
+.projects-page__empty-state { display: grid; justify-items: start; gap: 10px; padding: 18px 0; }
+.projects-page__list { list-style: none; min-width: 0; padding: 0; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
+.projects-page__item + .projects-page__item { border-top: 1px solid var(--color-border); }
+.projects-page__error { color: light-dark(#a32539, #ff9da8); }

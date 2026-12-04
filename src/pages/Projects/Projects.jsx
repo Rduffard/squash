@@ -54,7 +54,7 @@ export default function Projects({
         <div>
           <h1 className="projects-page__title">Projects</h1>
           <p className="projects-page__subtitle">
-            Browse your Squash projects and jump into their details.
+            Open a project to see its work, releases and QA progress.
           </p>
 
           {loadError && <p className="projects-page__error">{loadError}</p>}
@@ -81,10 +81,9 @@ export default function Projects({
           {projectsWithStats.map((project) => (
             <li key={project._id} className="projects-page__item">
               <ProjectCard
-                id={project._id}
                 name={project.name}
                 description={project.description}
-                status={project.role === "owner" ? "Owned" : "Shared"}
+                status={project.archivedAt ? "Archived" : project.role === "owner" ? "Owned" : "Shared"}
                 totalBugs={project.totalBugs}
                 openBugs={project.openBugs}
                 to={`/dashboard/projects/${project._id}`}
