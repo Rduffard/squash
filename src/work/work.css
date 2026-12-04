@@ -263,5 +263,9 @@
   .wm .wm-dialog :is(button, select), .wm .wm-actions :is(button, select),
   .wm .wm-tabs button, .wm .wm-card-edits select { min-height: 44px; }
   .wm .wm-dialog > header button { min-width: 44px; }
+  .wm .wm-item-title, .wm .wm-lane-head button, .wm .wm-mobile-lane select,
+  .wm .wm-tree-add, .wm .wm-tree-toggle { min-height: 44px; }
+  .wm .wm-lane-head button, .wm .wm-tree-add, .wm .wm-tree-toggle { min-width: 44px; }
+  .wm-tree-row { grid-template-columns: 44px minmax(0, 1fr) 44px; }
   .wm-attachment { flex-wrap: wrap; }
 }

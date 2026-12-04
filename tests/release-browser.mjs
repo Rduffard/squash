@@ -352,7 +352,9 @@ try {
     await mobile.keyboard.press("Escape");
     assert.ok(await trigger.evaluate(el => el === document.activeElement));
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
-    await mobile.getByRole("button", { name: longTicket.title, exact: true }).tap();
+    const longTitle = mobile.getByRole("button", { name: longTicket.title, exact: true });
+    assert.ok((await longTitle.boundingBox()).height >= 44);
+    await longTitle.tap();
     await mobileDialog.waitFor();
     assert.ok(await mobileDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await mobileDialog.getByRole("button", { name: "Close dialog" }).tap();
