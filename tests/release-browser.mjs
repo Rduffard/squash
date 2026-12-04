@@ -361,6 +361,15 @@ try {
     await mobile.goto(overviewPath);
     await mobile.getByRole("heading", { name: refreshed.name, exact: true }).waitFor();
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await mobile.goto(origin + "/dashboard/bugs");
+    const defectsTable = mobile.getByRole("region", { name: "Defects table" });
+    await defectsTable.waitFor();
+    await defectsTable.focus();
+    await mobile.keyboard.press("ArrowRight");
+    await defectsTable.evaluate(el => {
+      if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
+    });
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   }
 
   console.log("Squash browser checks passed on desktop and mobile Chromium");

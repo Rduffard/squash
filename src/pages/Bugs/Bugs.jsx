@@ -158,7 +158,7 @@ export default function Bugs({ bugs = [], projects = [], addBug }) {
       />
 
       {/* Table header + rows */}
-      <div className="bugs__table">
+      <div className="bugs__table" role="region" aria-label="Defects table" tabIndex={0}>
         <div className="bugs__row bugs__row--header">
           <div className="bugs__cell bugs__cell--icon" aria-hidden="true" />
           <div className="bugs__cell bugs__cell--id">ID</div>

@@ -59,7 +59,7 @@
 .bugs__table {
   margin-top: 8px;
   border-radius: 14px;
-  overflow: hidden;
+  overflow-x: auto;
   border: 1px solid rgba(148, 163, 184, 0.4);
   background: rgba(15, 23, 42, 0.95);
 }
@@ -67,6 +67,7 @@
 /* Row base */
 
 .bugs__row {
+  min-width: 860px;
   display: grid;
   grid-template-columns:
     32px /* icon */
@@ -252,6 +253,7 @@
 
 @media (max-width: 900px) {
   .bugs__row {
+    min-width: 744px;
     grid-template-columns:
       28px
       90px
@@ -278,10 +280,12 @@
     justify-content: space-between;
   }
 
-  .tabs {
+  .bugs__tabs {
     width: 100%;
-    justify-content: space-between;
+    flex-wrap: wrap;
   }
+
+  .bugs__tabs button, .bugs__header-right button { min-height: 44px; }
 
   .bugs__filters {
     flex-direction: column;
@@ -289,8 +293,8 @@
 }
 
 @media (max-width: 600px) {
-  /* Stack some columns / hide less important ones on very small screens */
   .bugs__row {
+    min-width: 558px;
     grid-template-columns:
       28px
       90px
