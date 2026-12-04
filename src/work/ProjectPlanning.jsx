@@ -123,7 +123,7 @@ export function ProjectOverview({ project, model, edit, navigate }) {
         <p>Open the backlog to plan the first tickets for this project.</p>
         <button type="button" className="wm-primary" onClick={() => navigate("backlog")}>Open backlog</button>
       </div>
-    </section> : <>
+    </section> :
       <div className="wm-overview-metrics">
         <section className="wm-overview-completion" aria-label="Project completion">
           <h2>Project completion</h2>
@@ -135,28 +135,15 @@ export function ProjectOverview({ project, model, edit, navigate }) {
           <div><dt>Blocked tickets</dt><dd data-tone={blocked.length ? "blocked" : undefined}>{blocked.length}</dd></div>
           <div><dt>Open defects</dt><dd>{defects.length}</dd></div>
         </dl>
-      </div>
-    </>}
+      </div>}
     {(active.length > 0 || project.repoFullName) && <div className="wm-overview-grid">
-      {active.length > 0 && <>
+      {active.length > 0 && <div className="wm-overview-stack">
         <OverviewPanel heading="Releases and milestones"
           action={<button className="wm-plan-link" type="button" onClick={() => navigate("releases")}>Open plan <span aria-hidden="true">→</span></button>}>
           <OverviewList entries={releases} edit={edit} empty="No active releases or milestones."
             describe={item => <>{types[item.type]}{item.parentId && items.has(item.parentId) ? ` · ${items.get(item.parentId).title}` : ""}
               {item.dueDate && <> · <DueDate date={item.dueDate} /></>}</>}
             trailing={item => <Progress value={item.progress} label={item.title + " completion"} />} />
-        </OverviewPanel>
-        <OverviewPanel heading="Engineering and QA progress">
-          <div className="wm-overview-disciplines">
-            {[["engineering", "Engineering"], ["qa", "QA"]].map(([key, label]) => {
-              const tickets = disciplineWork.filter(item => (item.discipline || "engineering") === key);
-              const completed = tickets.filter(item => item.complete).length;
-              return <div key={key}><strong>{label}</strong>
-                <Progress value={{ done: completed, total: tickets.length }} label={label + " ticket completion"} />
-              </div>;
-            })}
-            <p className="wm-overview-note">Verified delivery tickets by discipline</p>
-          </div>
         </OverviewPanel>
         <OverviewPanel heading="Blocked and waiting">
           <OverviewList entries={blocked} edit={edit} empty="No tickets are blocked or waiting on prerequisites."
@@ -166,19 +153,35 @@ export function ProjectOverview({ project, model, edit, navigate }) {
             }}
             trailing={item => <span className="wm-plan-priority" data-priority={item.priority}>{priorities[item.priority]}</span>} />
         </OverviewPanel>
-        <OverviewPanel heading="Deadlines">
-          <OverviewList entries={deadlines} edit={edit} empty="No deadlines on outstanding work."
-            describe={item => types[item.type]}
-            trailing={item => <span className="wm-overview-date" data-overdue={item.dueDate < today}>
-              {item.dueDate < today && "Overdue · "}<DueDate date={item.dueDate} />
-            </span>} />
-        </OverviewPanel>
         <OverviewPanel heading="Open defects">
           <OverviewList entries={defects} edit={edit} empty="No open defects."
             describe={currentStatus} trailing={item => <span className="wm-plan-priority" data-priority={item.priority}>{priorities[item.priority]}</span>} />
         </OverviewPanel>
-      </>}
-      {project.repoFullName && <RepositoryOverview key={project.repoFullName} name={project.repoFullName} />}
+      </div>}
+      <div className="wm-overview-stack">
+        {active.length > 0 && <>
+          <OverviewPanel heading="Engineering and QA progress">
+            <div className="wm-overview-disciplines">
+              {[["engineering", "Engineering"], ["qa", "QA"]].map(([key, label]) => {
+                const tickets = disciplineWork.filter(item => (item.discipline || "engineering") === key);
+                const completed = tickets.filter(item => item.complete).length;
+                return <div key={key}><strong>{label}</strong>
+                  <Progress value={{ done: completed, total: tickets.length }} label={label + " ticket completion"} />
+                </div>;
+              })}
+              <p className="wm-overview-note">Verified delivery tickets by discipline</p>
+            </div>
+          </OverviewPanel>
+          <OverviewPanel heading="Deadlines">
+            <OverviewList entries={deadlines} edit={edit} empty="No deadlines on outstanding work."
+              describe={item => types[item.type]}
+              trailing={item => <span className="wm-overview-date" data-overdue={item.dueDate < today}>
+                {item.dueDate < today && "Overdue · "}<DueDate date={item.dueDate} />
+              </span>} />
+          </OverviewPanel>
+        </>}
+        {project.repoFullName && <RepositoryOverview key={project.repoFullName} name={project.repoFullName} />}
+      </div>
     </div>}
   </div>;
 }
@@ -265,7 +268,7 @@ export function ProjectHierarchy({ variant = "tree", visible, all, items, people
               </div>
             </div>
             <HierarchyState {...{ item, items }} />
-            {(!backlog || children) && <Progress value={progress} label={item.title + " progress"} />}
+            {(!backlog && !releases || scopedPlan || children) && <Progress value={progress} label={item.title + " progress"} />}
             {create && childType && !item.archivedAt && <button type="button" className="wm-plan-icon wm-plan-add"
               aria-label={"Add child to " + item.title} onClick={() => create({ parentId: item.id, type: childType })}>+</button>}
           </div>

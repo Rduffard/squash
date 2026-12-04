@@ -18,7 +18,7 @@
   overflow-wrap: anywhere;
 }
 
-.wm-overview-intro p {
+.wm .wm-overview-intro p {
   margin-top: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -84,6 +84,8 @@
   align-items: start;
   gap: 16px;
 }
+
+.wm-overview-stack { display: grid; gap: 16px; min-width: 0; }
 
 .wm-overview-panel {
   background: var(--wm-panel);
@@ -155,7 +157,7 @@
 
 .wm-overview-empty img { width: clamp(76px, 17vw, 146px); height: auto; }
 .wm-overview-empty h2 { font-size: 1.05rem; }
-.wm-overview-empty p { margin: 4px 0 12px; color: var(--wm-muted); }
+.wm .wm-overview-empty p { margin: 4px 0 12px; color: var(--wm-muted); }
 
 .wm-plan-progress {
   display: grid;
