@@ -137,6 +137,7 @@ try {
   await newItem.click();
   const memberTitle = memberPage.getByLabel("Title", { exact: true });
   await memberTitle.fill("Independent QA unsaved draft");
+  await memberPage.getByLabel("Status", { exact: true }).selectOption("ready");
   const revokeMember = async () => {
     page.once("dialog", dialog => dialog.accept());
     const revoked = page.waitForResponse(response => response.url().includes("/members/") &&
@@ -182,7 +183,9 @@ try {
   await memberEditor.getByRole("button", { name: "Create item", exact: true }).click();
   await memberEditor.waitFor({ state: "hidden" });
   const committedDraft = await (await page.request.get(root, { headers: auth })).json();
-  assert.equal(committedDraft.items.filter(item => item.title === "Independent QA unsaved draft").length, 1);
+  const committedItems = committedDraft.items.filter(item => item.title === "Independent QA unsaved draft");
+  assert.equal(committedItems.length, 1);
+  assert.equal(committedItems[0].status, "ready");
   await newItem.click();
   assert.equal(await memberTitle.inputValue(), "");
   await memberEditor.getByRole("button", { name: "Close dialog" }).click();
@@ -261,7 +264,7 @@ try {
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   const blockedTitle = page.getByRole("button", { name: blocked.title, exact: true });
   const doneLane = page.locator('.wm-lane[data-status="done"]');
-  await blockedTitle.locator("..").dragTo(doneLane.locator(".wm-lane-head"));
+  await blockedTitle.locator("..").getByTitle("Drag to move").dragTo(doneLane.getByRole("heading"));
   await page.getByRole("alert").filter({ hasText: "Outstanding prerequisites" }).waitFor();
   const selector = page.getByLabel("Move " + blocked.title, { exact: true });
   assert.equal(await selector.inputValue(), "backlog");
@@ -290,7 +293,7 @@ try {
   await ticket.waitFor();
   const card = ticket.locator("..");
   const progressLane = page.locator('.wm-lane[data-status="in_progress"]');
-  await card.dragTo(progressLane.locator(".wm-lane-head"));
+  await card.getByTitle("Drag to move").dragTo(progressLane.getByRole("heading"));
   await progressLane.getByRole("button", { name: "Browser verification task", exact: true }).waitFor();
   await page.reload();
   await progressLane.getByRole("button", { name: "Browser verification task", exact: true }).waitFor();
