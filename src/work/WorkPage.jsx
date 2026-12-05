@@ -54,5 +54,5 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
   return <WorkWorkspace {...{ api, project, projectCatalog, draftState, view, format, ticketNumber }}
     navigationKey={location.key} ticketSection={location.state?.section} onOpenTicket={openTicket} onCloseTicket={closeTicket}
     ticketHref={number => ticketPath(slug, number)} setView={changeView} setFormat={changeFormat} onUpdated={updateProject}
-    onDeleted={() => navigate("/projects", { replace: true })} projectsLink={<Link to="/projects">Project directory</Link>} />;
+    onDeleted={() => navigate("/dashboard", { replace: true })} projectsLink={<Link to="/projects">Project directory</Link>} />;
 }

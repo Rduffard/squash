@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Select } from "./WorkEditor.jsx";
+import { Select, WorkDialog } from "./WorkEditor.jsx";
 
 const roles = { worker: "Worker", qa: "QA reviewer", viewer: "Viewer" };
 
@@ -103,18 +103,17 @@ export function ProjectVisibility({ api, project, onChanged, projectUrlOrigin })
 }
 
 
-export function ProjectLifecycle({ api, project, onChanged, onRemoved }) {
-  const [confirmName, setConfirmName] = useState("");
+export function ProjectLifecycle({ api, project, onChanged }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const path = "/squash/projects/" + project._id;
-  async function act(method, endpoint, body) {
+  async function toggleArchive() {
     setBusy(true);
     setError("");
     try {
-      const project = await api(path + endpoint, { method, body });
-      if (method === "DELETE") onRemoved();
-      else onChanged(project);
+      const updated = await api("/squash/projects/" + project._id + "/archive", {
+        method: "PATCH", body: { archived: !project.archivedAt },
+      });
+      onChanged(updated);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -126,17 +125,61 @@ export function ProjectLifecycle({ api, project, onChanged, onRemoved }) {
     <p>{project.archivedAt
       ? "Archived project. Members can read work and evidence. Restore the project to resume changes."
       : "Archiving makes the project read-only and removes its public listing until restored."}</p>
-    <button type="button" disabled={busy}
-      onClick={() => act("PATCH", "/archive", { archived: !project.archivedAt })}>
+    <button type="button" disabled={busy} onClick={toggleArchive}>
       {project.archivedAt ? "Restore project" : "Archive project"}
     </button>
-    {project.archivedAt && <form className="wm-form wm-form--single" onSubmit={event => {
-      event.preventDefault();
-      act("DELETE", "", { confirmName, confirmPermanentDeletion: true });
-    }}>
-      <p>Permanently deleting this project removes its work, evidence, invitations and member access.</p>
-      <label>Type project name to confirm<input value={confirmName} onChange={event => setConfirmName(event.target.value)} /></label>
-      <button type="submit" disabled={busy || confirmName !== project.name}>Permanently delete project</button>
-    </form>}
   </div>;
+}
+
+export function ProjectDangerZone({ api, project, onRemoved }) {
+  const [open, setOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const confirmed = confirmation === "DELETE";
+
+  function close() {
+    if (busy) return;
+    setOpen(false);
+    setConfirmation("");
+    setError("");
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!confirmed || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/squash/projects/" + project._id, { method: "DELETE", body: { confirmation } });
+      onRemoved();
+    } catch (failure) {
+      setError(failure.message);
+      setBusy(false);
+    }
+  }
+
+  return <section className="sq-project-danger" aria-label="Danger Zone">
+    <h2>Danger Zone</h2>
+    <p>Permanently delete this project and its data.</p>
+    <button className="sq-danger-button" type="button" onClick={() => setOpen(true)}>Delete Project</button>
+    {open && <WorkDialog title="Delete Project" onClose={close} busy={busy}>
+      <form className="wm-form wm-form--single" onSubmit={submit}>
+        <p><strong>{project.name}</strong> and its tickets, comments, attachments, memberships, invitations and
+          published demo will be permanently deleted. This action cannot be undone.</p>
+        <label>Type DELETE to confirm
+          <input value={confirmation} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy}
+            onPaste={event => event.preventDefault()} onDrop={event => event.preventDefault()}
+            onChange={event => setConfirmation(event.target.value)} />
+        </label>
+        {error && <p className="wm-error" role="alert">{error}</p>}
+        <footer className="wm-actions">
+          <button type="button" autoFocus disabled={busy} onClick={close}>Cancel</button>
+          <button className="sq-danger-button" type="submit" disabled={!confirmed || busy}>
+            {busy ? "Deleting project…" : "Permanently delete project"}
+          </button>
+        </footer>
+      </form>
+    </WorkDialog>}
+  </section>;
 }

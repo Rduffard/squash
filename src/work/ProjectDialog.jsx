@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { WorkDialog } from "./WorkEditor.jsx";
-import { ProjectMembers, ProjectVisibility, ProjectLifecycle } from "./ProjectAccess.jsx";
+import { ProjectMembers, ProjectVisibility, ProjectLifecycle, ProjectDangerZone } from "./ProjectAccess.jsx";
 import ProjectDemo from "./ProjectDemo.jsx";
 import ProjectInvitations from "./ProjectInvitations.jsx";
 import ProjectIcon from "./ProjectIcon.jsx";
@@ -142,7 +142,7 @@ export default function ProjectDialog({ api, onClose, onCreated, onUpdated, onCh
     </nav>}
     {activeMode === "demo" ? <ProjectDemo {...{ api, project, projectUrlOrigin }} items={work} onChanged={updated} /> :
       activeMode === "invitations" ? <ProjectInvitations {...{ api, project, projectUrlOrigin }} /> :
-      activeMode === "lifecycle" ? <ProjectLifecycle api={api} project={project} onChanged={updated} onRemoved={onRemoved} /> :
+      activeMode === "lifecycle" ? <ProjectLifecycle api={api} project={project} onChanged={updated} /> :
       activeMode === "member" ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
       activeMode === "visibility" ? <ProjectVisibility {...{ api, project, projectUrlOrigin }} onChanged={updated} /> :
       <ProjectDetails api={api} project={project} projectUrlOrigin={projectUrlOrigin} onClose={inline ? undefined : onClose} onSaved={result => {
@@ -152,6 +152,7 @@ export default function ProjectDialog({ api, onClose, onCreated, onUpdated, onCh
           onClose();
         }
       }} />}
+    {project?.role === "owner" && onRemoved && <ProjectDangerZone {...{ api, project, onRemoved }} />}
   </>;
 
   return inline ? <section className="sq-project-settings">

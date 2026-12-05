@@ -23,3 +23,21 @@
   color: var(--wm-accent);
 }
 .wm .sq-project-appearance input[type=color] { width: 64px; padding: 4px; cursor: pointer; }
+
+.sq-project-danger {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--wm-error);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--wm-error) 8%, var(--wm-panel));
+}
+.sq-project-danger h2 { color: var(--wm-error); font-size: 1.1rem; }
+.sq-project-danger .wm-dialog p { overflow-wrap: anywhere; }
+.wm .sq-danger-button {
+  background: var(--wm-error);
+  border-color: var(--wm-error);
+  color: light-dark(#fff, #241015);
+}

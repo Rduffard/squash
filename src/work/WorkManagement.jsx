@@ -326,6 +326,7 @@ export function WorkWorkspace({ api, project, projectCatalog, draftState, view, 
       {...{ api, project, onUpdated, keepDraft, view, setView, format, setFormat, navigationKey,
         ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin }}
       snapshot={drafts[project._id]} onUnavailable={removeProject} onDeleted={() => {
+        keepDraft(project._id, null);
         removeProject(project._id);
         onDeleted?.();
       }} />}
