@@ -4,11 +4,12 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { PublicHeader, PublicSignature } from "../components/PublicEntry/PublicFrame.jsx";
 import Kanban from "./Kanban.jsx";
 import ProjectExplorer from "./ProjectExplorer.jsx";
-import { ProjectHierarchy, ProjectOverview } from "./ProjectPlanning.jsx";
+import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
+import { ProjectOverview } from "./ProjectPlanning.jsx";
 import { Select, WorkDialog } from "./WorkEditor.jsx";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import { TicketList, TicketPriority, TicketStatus, TicketType } from "./WorkTickets.jsx";
-import { bugStatuses, bugsForQA, itemLabel, planningTypes, priorities, statuses, types } from "./workModel.js";
+import { bugStatuses, bugsForQA, isBacklogItem, itemLabel, planningTypes, priorities, statuses, types } from "./workModel.js";
 import { labels } from "./workspaceViews.js";
 import "./work.css";
 import "./publicProject.css";
@@ -56,9 +57,7 @@ function matchesView(item, view) {
     case "qa-bugs":
       return item.type === "bug" && bugsForQA.has(item.status);
     case "backlog":
-      return !item.complete;
-    case "releases":
-      return item.type === "release" || item.type === "milestone";
+      return isBacklogItem(item);
     default:
       return true;
   }
@@ -139,7 +138,7 @@ function PublishedWorkspace({ project, model }) {
     projectTools={() => <div className="sq-public-context"><LockKeyhole size={13} aria-hidden="true" />Read-only snapshot</div>}
     navigation={onNavigate => <ProjectExplorer view={view} setView={changeView} onNavigate={onNavigate} preferenceScope={preferenceScope} />}>
     <div className="wm sq-public-workspace">
-      {overview ? <ProjectOverview {...{ project, model }} edit={select} navigate={changeView} publicPreview /> : <>
+      {overview ? <ProjectOverview {...{ project, model }} edit={select} navigate={changeView} /> : <>
         <header className="wm-page-head">
           <div>
             <p className="wm-breadcrumb"><span>{project.name}</span><ChevronRight size={13} aria-hidden="true" />{labels[view].group}</p>
@@ -166,7 +165,7 @@ function PublishedWorkspace({ project, model }) {
         {board ? <Kanban key={view} {...{ items, visible, qa, filtered }} edit={select} selectedId={selection?.id} publicPreview /> :
           list ? <TicketList {...{ items, visible, filtered }} edit={select} selectedId={selection?.id}
             title={view === "qa-bugs" ? "Bug validations" : "Tickets"} publicPreview /> :
-            <ProjectHierarchy key={view} variant={view} {...{ items, visible }} all={model.items} edit={select} publicPreview />}
+            <ProjectHierarchy key={view} variant={view} {...{ items, visible, filtered }} all={model.items} edit={select} publicPreview />}
       </>}
       {query.has("item") && !selection && <p role="status">This ticket is unavailable in the published snapshot.</p>}
       {selection && <PublishedTicket item={selection} items={items} onClose={() => select(null)} open={select} />}

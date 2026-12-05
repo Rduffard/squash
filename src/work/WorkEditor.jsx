@@ -109,7 +109,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
   const cloneOperation = useRef(null);
   const [detailError, setDetailError] = useState("");
   const [detailRequest, setDetailRequest] = useState(0);
-  const [section, setSection] = useState(recovered?.section || "details");
+  const [section, setSection] = useState(recovered?.section || selection.section || "details");
   const [labels, setLabels] = useState(() => recovered?.labels ?? (selection.labels || []).join(", "));
   const [comment, setComment] = useState(recovered?.comment || "");
   const [verification, setVerification] = useState(recovered?.verification || emptyVerification);
@@ -205,6 +205,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
   const archivedAt = Object.hasOwn(detail || {}, "archivedAt") ? detail.archivedAt : current?.archivedAt;
   const readOnly = Boolean(projectArchived || archivedAt || selection.editable === false);
   const bug = draft.type === "bug";
+  const typeOptions = id ? types : selection.creationTypes || types;
   const linkedBugs = id ? others.filter(item => item.testingTaskId === id) : [];
   const dependents = id ? others.filter(item => item.prerequisiteIds.includes(id)) : [];
   const qaBug = bug && id && model.role === "qa";
@@ -424,7 +425,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
         <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
           onChange={event => field("assigneeId", event.target.value || null)} /></label>
         <label>Type
-          <Select aria-label="Type" options={types} disabled={Boolean(id && (bug || qaBug))} value={draft.type} onChange={event => {
+          <Select aria-label="Type" options={typeOptions} disabled={Boolean(id && (bug || qaBug)) || Object.keys(typeOptions).length === 1} value={draft.type} onChange={event => {
             const type = event.target.value;
             setDraft(previous => ({
               ...previous, type, status: type === "bug" ? "backlog" : previous.status,

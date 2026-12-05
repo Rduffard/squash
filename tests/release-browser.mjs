@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { build } from "vite";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 const backend = resolve(process.env.SQUASH_BACKEND_DIR || "../crossworld_backend");
@@ -20,6 +20,13 @@ for (const mod of ["auth", "users", "squash"]) {
   app.use("/" + mod, require(resolve(backend, "src/modules", mod, "routes")));
 }
 const dist = await mkdtemp(resolve(tmpdir(), "squash-browser-"));
+const evidence = process.env.SQUASH_BROWSER_EVIDENCE;
+async function screenshot(page, name, fullPage = false) {
+  if (!evidence) return;
+  await mkdir(evidence, { recursive: true });
+  await page.screenshot({ path: resolve(evidence, name + ".png"), fullPage });
+}
+
 const cardWithTitle = (page, title) => page.locator(".wm-card").filter({
   has: page.getByRole("button", { name: title, exact: true }),
 });
@@ -135,8 +142,11 @@ try {
   const row = page.getByRole("link", { name: new RegExp("^" + project.name) });
   await row.click();
   await page.waitForURL(overviewPath);
+  await page.getByRole("heading", { name: project.name, exact: true }).waitFor();
+  await page.getByRole("heading", { name: "No work items yet", exact: true }).waitFor();
+  await screenshot(page, "01-empty-overview");
   await page.getByRole("group", { name: "Engineering", exact: true })
-    .getByRole("button", { name: "Engineering work", exact: true }).click();
+    .getByRole("button", { name: "Work", exact: true }).click();
   await page.getByLabel("Kanban board", { exact: true }).waitFor();
   const root = origin + "/squash/projects/" + project._id + "/work";
   const token = await page.evaluate(() => JSON.parse(localStorage.getItem("cw_auth")).token);
@@ -371,7 +381,7 @@ try {
   await dialog.waitFor({ state: "hidden" });
   const updated = await page.request.get(root + "/" + blocked.id, { headers: auth });
   assert.equal((await updated.json()).parentId, parent.id);
-  await page.getByRole("group", { name: "Engineering", exact: true }).getByRole("button", { name: "Engineering work", exact: true }).click();
+  await page.getByRole("group", { name: "Engineering", exact: true }).getByRole("button", { name: "Work", exact: true }).click();
   await page.getByRole("button", { name: "Board", exact: true }).click();
   await page.getByRole("button", { name: "+ New item", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Browser verification task");
@@ -602,7 +612,9 @@ try {
   assert.equal((await (await page.request.get(root + "/" + blocked.id, { headers: auth })).json()).type, "task");
   assert.equal(await typeFilter.locator('option[value="epic"], option[value="story"], option[value="sprint"]').count(), 0);
   assert.equal(await page.getByRole("combobox", { name: "Filter by sprint", exact: true }).count(), 0);
+  await typeFilter.selectOption("");
   await page.getByRole("button", { name: "Board", exact: true }).click();
+  await screenshot(page, "06-engineering-board");
   console.log("Authenticated canonical ticket deep links and Objective and Task types passed");
 
   const qaHierarchyTicket = await createFixture({ title: "Verify the release", discipline: "qa" });
@@ -619,7 +631,36 @@ try {
   const planTask = await createFixture({
     title: "Fix the release blocker", parentId: planRelease.id, status: "blocked", priority: "critical",
   });
-  await page.goto(selectedPath + "?view=backlog");
+  const daysAway = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const reachedMilestone = await createFixture({ title: "Prototype signed off", type: "milestone", dueDate: daysAway(-7) });
+  await createFixture({ title: "Verify the prototype", parentId: reachedMilestone.id, status: "done", discipline: "qa" });
+  const futureMilestone = await createFixture({ title: "Rollout to pilot teams", type: "milestone", dueDate: daysAway(35) });
+  await createFixture({ title: "Launch follow-up", type: "milestone" });
+  await page.goto(overviewPath);
+  const projectNav = page.getByRole("navigation", { name: "Project navigation", exact: true });
+  assert.equal(await projectNav.getByRole("button", { name: "Releases and Milestones", exact: true }).count(), 0);
+  await page.getByRole("heading", { name: refreshed.name, exact: true }).waitFor();
+  const journey = page.getByRole("region", { name: "Project journey", exact: true });
+  const datedTargets = journey.getByRole("group", { name: "Dated delivery targets", exact: true });
+  const achievedStop = datedTargets.getByRole("button", { name: /Prototype signed off/ });
+  const blockedStop = datedTargets.getByRole("button", { name: /Finish the delivery milestone/ });
+  assert.equal(await achievedStop.getAttribute("data-state"), "done");
+  assert.equal(await achievedStop.getAttribute("data-latest"), "true");
+  assert.equal(await blockedStop.getAttribute("data-state"), "blocked");
+  assert.equal(await blockedStop.getAttribute("data-current"), "true");
+  assert.equal(await datedTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("data-state"), "planned");
+  assert.equal(await datedTargets.getByRole("button", { name: /Launch follow-up/ }).count(), 0);
+  await journey.getByLabel("Unscheduled targets", { exact: true }).selectOption({ label: "Milestone · Launch follow-up" });
+  await journey.getByRole("region", { name: "Launch follow-up", exact: true }).getByText("No due date", { exact: true }).waitFor();
+  await blockedStop.click();
+  const milestoneDetail = journey.getByRole("region", { name: dashboardMilestone.title, exact: true });
+  await milestoneDetail.getByText(planTask.title, { exact: true }).first().waitFor();
+  await screenshot(page, "02-project-journey", true);
+  await milestoneDetail.getByRole("button", { name: "Open milestone ticket", exact: true }).click();
+  await dialog.getByRole("heading", { name: "Work item #" + dashboardMilestone.number, exact: true }).waitFor();
+  await screenshot(page, "03-milestone-ticket");
+  await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await projectNav.getByRole("button", { name: "Backlog", exact: true }).click();
   const priorityBacklog = page.getByRole("region", { name: "Priority backlog", exact: true });
   const critical = priorityBacklog.getByRole("region", { name: "Critical priority", exact: true });
   await critical.getByRole("button", { name: "#" + planTask.number + " " + planTask.title, exact: true }).waitFor();
@@ -627,26 +668,41 @@ try {
   await critical.getByRole("button", { name: "Open parent #" + planRelease.number + " " + planRelease.title, exact: true }).click();
   await dialog.getByRole("heading", { name: "Work item #" + planRelease.number, exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
-  await page.goto(selectedPath + "?view=releases");
-  const deliveryPlan = page.getByRole("region", { name: "Release and milestone hierarchy", exact: true });
-  const planReleaseButton = deliveryPlan.getByRole("button", {
+  assert.equal(await priorityBacklog.getByRole("button", { name: "#" + dashboardMilestone.number + " " + dashboardMilestone.title, exact: true }).count(), 0);
+  await screenshot(page, "04-priority-backlog");
+  const priorityControl = priorityBacklog.getByRole("combobox", { name: "Priority for " + planTask.title, exact: true });
+  await priorityControl.selectOption("high");
+  await priorityBacklog.getByRole("region", { name: "High priority", exact: true }).getByRole("button", {
+    name: "#" + planTask.number + " " + planTask.title, exact: true,
+  }).waitFor();
+  await projectNav.getByRole("button", { name: "Work Tree", exact: true }).click();
+  const workTree = page.getByRole("region", { name: "Work tree", exact: true });
+  const planReleaseButton = workTree.getByRole("button", {
     name: "#" + planRelease.number + " " + planRelease.title, exact: true,
   });
   await planReleaseButton.waitFor();
-  assert.equal(await deliveryPlan.getByRole("button", { name: new RegExp(planTask.title) }).count(), 0);
-  await deliveryPlan.getByText("1 blocked ticket", { exact: true }).first().waitFor();
+  await workTree.getByText("1 blocked ticket", { exact: true }).first().waitFor();
   await page.getByRole("searchbox", { name: "Search work", exact: true }).fill(planTask.title);
   await planReleaseButton.waitFor();
   await page.getByRole("searchbox", { name: "Search work", exact: true }).fill("");
-  await deliveryPlan.getByRole("button", { name: "Collapse all", exact: true }).click();
+  await workTree.getByRole("button", { name: "Collapse all", exact: true }).click();
   await planReleaseButton.waitFor({ state: "hidden" });
-  await deliveryPlan.getByRole("button", { name: "Expand all", exact: true }).click();
+  await workTree.getByRole("button", { name: "Expand all", exact: true }).click();
   await planReleaseButton.waitFor();
-  await page.goto(selectedPath + "?view=tree");
-  const workTree = page.getByRole("region", { name: "Work tree", exact: true });
   await workTree.getByRole("button", { name: "#" + planTask.number + " " + planTask.title, exact: true }).waitFor();
   await workTree.getByRole("button", { name: "#" + qaHierarchyTicket.number + " " + qaHierarchyTicket.title, exact: true }).waitFor();
-  console.log("Priority Backlog, release-only milestones and full Work Tree passed");
+  await screenshot(page, "05-work-tree");
+  await workTree.getByRole("button", { name: "Add child to " + dashboardMilestone.title, exact: true }).click();
+  assert.equal(await dialog.getByLabel("Type", { exact: true }).inputValue(), "release");
+  assert.equal(await dialog.getByLabel("Parent", { exact: true }).inputValue(), dashboardMilestone.id);
+  await dialog.getByLabel("Title", { exact: true }).fill("Prepare the pilot handoff");
+  await dialog.getByRole("button", { name: "Create item", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await workTree.getByRole("button", { name: /^#\d+ Prepare the pilot handoff$/ }).waitFor();
+  await page.goto(selectedPath + "?view=releases");
+  await page.getByRole("heading", { name: "Engineering work", exact: true }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Release and milestone hierarchy", exact: true }).count(), 0);
+  console.log("Priority Backlog, delivery milestones in Work Tree, and retired route passed");
 
   const dashboardGraph = await (await page.request.get(root, { headers: auth })).json();
   const dashboardPage = await browser.newPage({ storageState: await page.context().storageState() });
@@ -668,9 +724,16 @@ try {
   const assigned = actionableLink("Assigned to you", dashboardTicket.title);
   await assigned.waitFor();
   await actionableLink("Blocked or waiting", dashboardTicket.title).waitFor();
-  await actionableLink("Deadlines and milestones", dashboardMilestone.title).waitFor();
-  await actionableLink("Recent activity", dashboardMilestone.title).waitFor();
+  const deadlineLink = actionableLink("Deadlines and milestones", dashboardMilestone.title);
+  await deadlineLink.waitFor();
+  await actionableLink("Recent activity", futureMilestone.title).waitFor();
   assert.deepEqual(oldBugReads, []);
+  await deadlineLink.click();
+  await dashboardPage.waitForURL(selectedPath + "?view=tree&item=" + dashboardMilestone.id);
+  const milestoneDrawer = dashboardPage.getByRole("dialog");
+  await milestoneDrawer.getByRole("heading", { name: "Work item #" + dashboardMilestone.number, exact: true }).waitFor();
+  await milestoneDrawer.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await dashboardPage.getByRole("link", { name: "Back to Dashboard", exact: true }).click();
   await projectProgress.getByRole("link", { name: "QA workspace for " + refreshed.name, exact: true }).click();
   await dashboardPage.getByRole("heading", { name: "QA work", exact: true }).waitFor();
   await dashboardPage.getByRole("link", { name: "Back to Dashboard", exact: true }).click();
@@ -707,8 +770,9 @@ try {
     await mobile.goto(overviewPath);
     await mobile.getByRole("heading", { name: refreshed.name, exact: true }).waitFor();
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    if (width === 390) await screenshot(mobile, "10-mobile-project-journey");
     await mobile.goto(selectedPath + "?view=bugs");
-    await mobile.getByRole("region", { name: "Tickets", exact: true }).waitFor();
+    await mobile.getByRole("region", { name: "Engineering bugs", exact: true }).waitFor();
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   }
 
@@ -735,11 +799,14 @@ try {
   assert.equal(new URL(page.url()).pathname, "/dashboard/work/" + fixtureId);
   assert.equal(new URL(page.url()).searchParams.get("item"), defect.id);
   await settings.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await page.getByRole("region", { name: "Engineering bugs", exact: true }).getByRole("button", { name: defect.title, exact: true }).waitFor();
+  await screenshot(page, "07-engineering-bugs");
   await page.goto(fixturePath);
   const engineering = page.getByRole("group", { name: "Engineering", exact: true });
   const qa = page.getByRole("group", { name: "QA", exact: true });
-  await qa.getByRole("button", { name: "QA work", exact: true }).click();
+  await qa.getByRole("button", { name: "Work", exact: true }).click();
   await page.getByRole("button", { name: testingTask.title, exact: true }).waitFor();
+  await screenshot(page, "08-qa-board");
   assert.equal(await page.getByRole("button", { name: engineeringTask.title, exact: true }).count(), 0);
   const searchWork = page.getByRole("searchbox", { name: "Search work", exact: true });
   await searchWork.fill(testingTask.title);
@@ -818,14 +885,19 @@ try {
   await openBug();
   await transition("review", "second-revision");
   await qa.getByRole("button", { name: "Bug Validations", exact: true }).click();
+  await page.getByRole("button", { name: "Review handoff for #" + defect.number + " " + defect.title, exact: true }).waitFor();
+  await screenshot(page, "09-qa-validations");
   await openBug();
   await transition("in_qa");
-  await openBug();
-  await settings.getByRole("button", { name: "Verification", exact: true }).click();
+  await page.getByRole("button", { name: "Verification for #" + defect.number + " " + defect.title, exact: true }).click();
   await settings.getByLabel("QA evidence", { exact: true }).fill("The export includes all columns.");
   await settings.getByRole("button", { name: "Record verification", exact: true }).click();
   await settings.getByText(/Passed.*second-revision/).waitFor();
   await settings.getByText(/Failed.*first-revision/).waitFor();
+  await settings.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("group", { name: "Validation stages", exact: true }).getByRole("button", { name: /^Closed/ }).click();
+  await page.getByRole("button", { name: "Verification history for #" + defect.number + " " + defect.title, exact: true }).click();
+  await settings.getByText(/Passed.*second-revision/).waitFor();
   await settings.getByRole("button", { name: "Close dialog" }).click();
   const results = await (await page.request.get(fixtureRoot + "/work", { headers: auth })).json();
   assert.equal(results.items.find(item => item.id === defect.id).status, "done");
@@ -1026,7 +1098,7 @@ try {
     await foregroundEditor.getByRole("button", { name: "Close dialog", exact: true }).click();
     await foreground.getByRole("button", { name: "Discard draft", exact: true }).click();
     await foreground.getByRole("group", { name: "Engineering", exact: true })
-      .getByRole("button", { name: "Engineering work", exact: true }).click();
+      .getByRole("button", { name: "Work", exact: true }).click();
     await foreground.getByRole("button", { name: "Board sample ready 7", exact: true }).click();
     assert.equal(await draft.inputValue(), "Board sample ready 7");
     await foreground.close();
@@ -1089,7 +1161,7 @@ try {
     const showcase = visitor.getByRole("main", { name: "Public demonstration work" });
     const projectSection = (name) => visitor.getByRole("group", { name, exact: true });
     await visitor.getByRole("button", { name: "Open navigation", exact: true }).click();
-    await projectSection("Engineering").getByRole("button", { name: "Engineering work", exact: true }).click();
+    await projectSection("Engineering").getByRole("button", { name: "Work", exact: true }).click();
     const board = showcase.getByLabel("Kanban board", { exact: true });
     await board.waitFor();
     assert.ok(await fitsViewport());
@@ -1106,7 +1178,7 @@ try {
     await ticket(demoItems[14]).waitFor();
     await publicSearch.fill("");
 
-    await projectSection("QA").getByRole("button", { name: "QA work", exact: true }).click();
+    await projectSection("QA").getByRole("button", { name: "Work", exact: true }).click();
     await ticket(publicBug).waitFor();
     await showcase.getByRole("button", { name: "List", exact: true }).click();
     await showcase.getByRole("table").getByRole("button", { name: publicBug.title, exact: true }).waitFor();

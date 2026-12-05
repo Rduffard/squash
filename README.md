@@ -1,6 +1,6 @@
 # Squash
 
-Squash is a project workspace for Engineering and QA. **Dashboard** summarizes progress and work across your accessible projects. **Projects** lets you find and create projects. Inside a project, **Overview** highlights its health, **Backlog** groups outstanding work by priority, **Work Tree** shows the full hierarchy, and **Releases and Milestones** focuses on delivery. Engineering and QA share the same work records and each offers Board and List views.
+Squash is a project workspace for Engineering and QA. **Dashboard** summarizes your accessible projects. **Projects** lets you find and create projects. Inside a project, **Overview** shows delivery progress and what needs attention, **Backlog** helps prioritize actionable work, and **Work Tree** organizes the shared hierarchy, including releases and milestones. Engineering and QA each offer Board and List views for work and a dedicated queue for defects.
 
 Bugs follow one lifecycle from triage through Engineering and QA validation. Project owners can manage access and invitations, link a public GitHub repository in Project settings, and publish an explicit selection of tickets as a public demonstration.
 

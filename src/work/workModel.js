@@ -34,6 +34,19 @@ export const parentTypes = {
 export const planningTypes = new Set(["release", "milestone", "objective"]);
 export const itemLabel = item => "#" + item.number + " " + item.title;
 
+export function isBacklogItem(item) {
+  return !item.complete && Object.hasOwn(types, item.type) && !planningTypes.has(item.type) &&
+    !(item.type === "bug" && item.status === "rejected");
+}
+
+export function isBlocked(item) {
+  return Boolean(!item.complete && (item.status === "blocked" || item.waitingOn.length || item.revalidationIds?.length));
+}
+
+export function isReadyToStart(item) {
+  return Boolean(!item.archivedAt && !item.complete && item.readyToStart && !isBlocked(item));
+}
+
 export function draftFor({ id, version, ...item } = {}) {
   return {
     ...(id ? { version } : {}),

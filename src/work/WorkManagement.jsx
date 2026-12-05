@@ -1,6 +1,6 @@
 import React, { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select } from "./WorkEditor.jsx";
-import { accessDenied, bugStatuses, bugsForQA, canEditTicket, canRecoverDraft, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
+import { accessDenied, bugsForQA, canEditTicket, canRecoverDraft, disciplines, isBacklogItem, isBlocked, isReadyToStart, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import ProjectExplorer from "./ProjectExplorer.jsx";
@@ -8,18 +8,15 @@ import ProjectDialog from "./ProjectDialog.jsx";
 import { labels, workspaceView } from "./workspaceViews.js";
 import { TicketList } from "./WorkTickets.jsx";
 import Kanban from "./Kanban.jsx";
-import { ProjectOverview, ProjectHierarchy } from "./ProjectPlanning.jsx";
+import ProjectOverview from "./ProjectOverview.jsx";
+import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
+import DefectWorkspace from "./DefectWorkspace.jsx";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 import useVisibleRefresh from "../hooks/useVisibleRefresh.js";
 import "./work.css";
 
-function Progress({ progress, label = "Work complete" }) {
-  const { done, total } = progress;
-  return <span className="wm-progress">
-    <progress aria-label={label} max={total || 1} value={done} />
-    <span>{done}/{total} complete</span>
-  </span>;
-}
+const actionableTypes = Object.fromEntries(Object.entries(types).filter(([type]) => !planningTypes.has(type)));
+const defectType = { bug: types.bug };
 
 function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCreated, snapshot, keepDraft, onUnavailable, linkedItemId, projectSettings, closeSettings }) {
   const projectId = project._id;
@@ -36,8 +33,8 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   const [assignee, setAssignee] = useState("");
   const [readiness, setReadiness] = useState("");
   const [itemType, setItemType] = useState("");
+  const [discipline, setDiscipline] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [bugStatus, setBugStatus] = useState("");
   const [manualSelection, setManualSelection] = useState(null);
   const [lastSelectedId, setLastSelectedId] = useState(null);
   const [handledLink, setHandledLink] = useState("");
@@ -118,12 +115,13 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   const qa = view.startsWith("qa-");
   const work = view === "engineering-work" || view === "qa-work";
   const board = work && format === "board";
-  const list = work || view === "bugs" || view === "qa-bugs";
+  const defects = view === "bugs" || view === "qa-bugs";
+  const backlog = view === "backlog";
+  const planning = backlog || view === "tree";
+  const shownType = backlog && planningTypes.has(itemType) ? "" : itemType;
+  const shownDiscipline = planning ? discipline : "";
   const visible = model.items.filter(item =>
-    (view !== "backlog" || !item.complete) &&
-    (view !== "bugs" || item.type === "bug" && (bugStatus === "all" ||
-      (bugStatus ? item.status === bugStatus : ["backlog", "ready", "in_progress"].includes(item.status)))) &&
-    (view !== "qa-bugs" || item.type === "bug" && bugsForQA.has(item.status)) &&
+    (!backlog || isBacklogItem(item)) &&
     (!work ||
       (item.type === "bug" ? (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress"].includes(item.status)) :
         (item.discipline === "qa") === qa)) &&
@@ -131,9 +129,10 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     (!searchText || [item.title, item.description, "#" + item.number, ...item.labels].some(text => text.toLowerCase().includes(searchText))) &&
     (!priority || item.priority === priority) &&
     (!assignee || (item.assigneeId || "unassigned") === assignee) &&
-    (!readiness || (readiness === "ready" ? item.readyToStart : item.waitingOn.length > 0 || item.status === "blocked" || item.revalidationIds?.length > 0)) &&
-    (!itemType || item.type === itemType) &&
-    (!work || itemType || !planningTypes.has(item.type)));
+    (!readiness || (readiness === "ready" ? isReadyToStart(item) : isBlocked(item))) &&
+    (!shownDiscipline || (item.discipline || "engineering") === shownDiscipline) &&
+    (!shownType || item.type === shownType) &&
+    (!work || shownType || !planningTypes.has(item.type)));
   const canCreate = !project.archivedAt && (!model.role || ["owner", "worker", "qa"].includes(model.role));
   const offer = !project.archivedAt && !selection && snapshot && canRecoverDraft(model, snapshot) &&
     (!project.role || ["owner", "worker", "qa"].includes(project.role));
@@ -167,31 +166,33 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
       if (recoveryRequest.current === controller) setRecovering(false);
     }
   }
-  function open(item) {
+  function open(item, section) {
     if (item.id) setLastSelectedId(item.id);
     setRecovered(null);
     const editable = !snapshot && !project.archivedAt && !item.archivedAt &&
       (item.id ? canEditTicket(model, item) : canCreate);
-    setSelection({ ...item, editable });
+    setSelection({ ...item, editable, section });
   }
 
   const create = canCreate && !offer && (model.role !== "qa" || qa || view === "bugs") ? defaults => {
-    const type = defaults.type || (["bugs", "qa-bugs"].includes(view) ? "bug" : view === "releases" ? "release" : itemType || "task");
+    const creationTypes = defects ? defectType : view === "tree" && model.role === "owner" ? types : actionableTypes;
+    const defaultType = Object.hasOwn(creationTypes, shownType) ? shownType : "task";
+    const type = defaults.type || (defects ? "bug" : defaultType);
     open({ discipline: qa ? "qa" : "engineering", ...defaults,
-      type, ...(type === "bug" && { status: "backlog" }) });
+      type, creationTypes, ...(type === "bug" && { status: "backlog" }) });
   } : null;
 
   const overview = view === "overview";
-  const filterCount = [view === "bugs" && bugStatus, priority, assignee, readiness, itemType, showArchived].filter(Boolean).length;
+  const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
   function resetFilters() {
     setSearch("");
-    setBugStatus("");
     setPriority("");
     setAssignee("");
     setReadiness("");
     setItemType("");
+    setDiscipline("");
     setShowArchived(false);
   }
 
@@ -212,15 +213,14 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
         </button>}
       </div>
     </header>
-    {!overview && <div className="wm-summary">
+    {work && <div className="wm-summary">
       <div className="wm-summary-views">
-        {work && <div className="wm-view-switch" role="group" aria-label="Work presentation">
+        <div className="wm-view-switch" role="group" aria-label="Work presentation">
           <button type="button" aria-pressed={board} onClick={() => setFormat("board")}><Columns3 size={15} aria-hidden="true" />Board</button>
           <button type="button" aria-pressed={!board} onClick={() => setFormat("list")}><List size={15} aria-hidden="true" />List</button>
-        </div>}
-        {list && <span className="wm-result-count" role="status">{visible.length} {visible.length === 1 ? "ticket" : "tickets"}</span>}
+        </div>
+        <span className="wm-result-count" role="status">{visible.length} {visible.length === 1 ? "ticket" : "tickets"}</span>
       </div>
-      <Progress progress={model.progress} label="Project progress" />
     </div>}
     {offer && <div className="wm-actions wm-retained" role="group" aria-label="Retained draft">
       <p>Unsaved work is available. Recover it to continue editing or discard it.</p>
@@ -229,21 +229,21 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     </div>}
     {!selection && snapshot && snapshot.actorId === model.actorId && !offer && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {recoveryError && <p role="alert">{recoveryError}</p>}
-    {!overview && <div className="wm-filters">
+    {!overview && !defects && <div className="wm-filters">
       <label className="wm-search"><Search aria-hidden="true" size={15} /><input type="search" placeholder="Search work…" aria-label="Search work" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <button type="button" className="wm-filter-trigger" aria-expanded={showFilters} aria-controls={filtersId}
         onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={15} aria-hidden="true" />Filters{filterCount > 0 && " (" + filterCount + ")"}</button>
       <div className="wm-filter-options" data-open={showFilters} id={filtersId}>
-        {view === "bugs" && <Select aria-label="Filter by bug status" placeholder="Needs development" options={{ all: "All bug statuses", ...bugStatuses }}
-          value={bugStatus} onChange={event => setBugStatus(event.target.value)} />}
         <Select placeholder="All priorities" options={priorities} aria-label="Filter by priority" value={priority}
           onChange={event => setPriority(event.target.value)} />
         <Select placeholder="All assignees" options={{ unassigned: "Unassigned", ...people }} aria-label="Filter by assignee"
           value={assignee} onChange={event => setAssignee(event.target.value)} />
         <Select placeholder="All readiness" options={{ ready: "Ready to start", waiting: "Blocked or waiting" }}
           aria-label="Filter by readiness" value={readiness} onChange={event => setReadiness(event.target.value)} />
-        <Select placeholder={work ? "Delivery work" : "All types"} options={types} aria-label="Filter by type"
-          value={itemType} onChange={event => setItemType(event.target.value)} />
+        <Select placeholder={work ? "Delivery work" : "All types"} options={backlog ? actionableTypes : types} aria-label="Filter by type"
+          value={shownType} onChange={event => setItemType(event.target.value)} />
+        {planning && <Select placeholder="All disciplines" options={disciplines} aria-label="Filter by discipline"
+          value={shownDiscipline} onChange={event => setDiscipline(event.target.value)} />}
         <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />Archived</label>
         {filtered && <button className="wm-clear" type="button" onClick={resetFilters}>Clear filters</button>}
       </div>
@@ -257,13 +257,16 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
       <Kanban key={view} {...{ visible, items, people, change, create, qa, filtered, busy }} edit={open}
         selectedId={selection?.id || lastSelectedId} canAssign={model.role === "owner"}
         canEdit={item => !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} allowDrop={!busy && canCreate} /> :
-      list ? <TicketList {...{ visible, items, people, filtered }} edit={open}
-        selectedId={selection?.id || lastSelectedId} title={view === "qa-bugs" ? "Bug validations" : "Tickets"} /> :
-      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create }} all={model.items} edit={open} />}
+      work ? <TicketList {...{ visible, items, people, filtered }} edit={open}
+        selectedId={selection?.id || lastSelectedId} title="Tickets" /> : defects ?
+      <DefectWorkspace key={view} {...{ model, people, items, qa }} edit={open} selectedId={selection?.id || lastSelectedId} /> :
+      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered }} all={model.items} edit={open}
+        canCreatePlanning={model.role === "owner"}
+        canEdit={item => !snapshot && !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} />}
     {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, recovered }}
       onOpenRelated={open} onReportBug={selection.id && selection.discipline === "qa" && selection.type !== "bug" && !selection.archivedAt &&
         ["owner", "qa"].includes(model.role) && !project.archivedAt
-        ? () => open({ type: "bug", testingTaskId: selection.id }) : undefined} projectArchived={Boolean(project.archivedAt)}
+        ? () => open({ type: "bug", creationTypes: defectType, testingTaskId: selection.id }) : undefined} projectArchived={Boolean(project.archivedAt)}
       onDraft={selection.editable ? checkpoint : undefined}
       onUnavailable={closeUnavailable} onChanged={refreshData}
       onRecoveryDenied={fresh => { setModel(fresh); setRecovered(null); setSelection(null); }}

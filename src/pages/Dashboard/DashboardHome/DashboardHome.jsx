@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { ArrowRight, CalendarDays, CircleAlert, ClipboardCheck, CodeXml, Folder, History, ListTodo } from "lucide-react";
 import { Link } from "react-router-dom";
-import { bugsForQA, bugStatuses, priorities, statuses, types } from "../../../work/workModel.js";
+import { bugsForQA, bugStatuses, planningTypes, priorities, statuses, types } from "../../../work/workModel.js";
 import "./DashboardHome.css";
 
 const overview = "?view=overview";
@@ -15,8 +15,7 @@ function workspace(project) {
 }
 
 function ticketView(item) {
-  if (item.type === "release" || item.type === "milestone") return "releases";
-  if (item.type === "objective") return "tree";
+  if (planningTypes.has(item.type)) return "tree";
   if (item.type === "bug") return bugsForQA.has(item.status) ? "qa-bugs" : "bugs";
   return item.discipline === "qa" ? "qa-work" : "engineering-work";
 }
