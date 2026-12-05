@@ -1,4 +1,5 @@
 .wm.sq-project-dialog { padding: 0; }
+.sq-project-dialog .wm-dialog { margin: auto; }
 .sq-project-settings {
   max-width: 720px;
   margin-inline: auto;
