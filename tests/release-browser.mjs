@@ -660,7 +660,7 @@ try {
   });
   const reachedMilestone = await createFixture({ title: "Prototype signed off", type: "milestone", dueDate: daysAway(-7) });
   await createFixture({ title: "Verify the prototype", parentId: reachedMilestone.id, status: "done", discipline: "qa" });
-  const futureMilestone = await createFixture({ title: "Rollout to pilot teams", type: "milestone", dueDate: daysAway(35) });
+  await createFixture({ title: "Rollout to pilot teams", type: "milestone", dueDate: daysAway(35) });
   await createFixture({ title: "Launch follow-up", type: "milestone" });
   await page.goto(overviewPath);
   const projectNav = activeProject(page);
@@ -771,7 +771,8 @@ try {
     await dialog.waitFor({ state: "hidden" });
     return saved.json();
   };
-  await dialog.getByLabel("Title", { exact: true }).fill("Historical release with updated title");
+  const historicalTitle = "Historical release with updated title";
+  await dialog.getByLabel("Title", { exact: true }).fill(historicalTitle);
   assert.equal((await saveHistoricalRelease()).parentId, historicalMilestone.id);
   await page.goto(overviewPath + "/tickets/" + historicalRelease.number);
   await historicalParent.selectOption("");
@@ -806,7 +807,7 @@ try {
   await actionableLink("Blocked or waiting", dashboardTicket.title).waitFor();
   const deadlineLink = actionableLink("Deadlines and milestones", dashboardMilestone.title);
   await deadlineLink.waitFor();
-  await actionableLink("Recent activity", futureMilestone.title).waitFor();
+  await actionableLink("Recent activity", historicalTitle).waitFor();
   assert.deepEqual(oldBugReads, []);
   await deadlineLink.click();
   await dashboardPage.waitForURL(overviewPath + "/tickets/" + dashboardMilestone.number);
