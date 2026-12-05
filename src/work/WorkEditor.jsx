@@ -200,8 +200,12 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   }
   const people = optionMap(model.people, person => person.name);
   const others = model.items.filter(item => item.id !== id);
-  const parents = others.filter(item => !item.archivedAt && parentTypes[draft.type].includes(item.type));
   const current = model.items.find(item => item.id === id);
+  const allowedParentTypes = parentTypes[draft.type];
+  const parents = others.filter(item => !item.archivedAt && allowedParentTypes.includes(item.type));
+  const historicalParent = draft.type === "release" && current?.type === "release"
+    ? others.find(item => item.id === current.parentId && item.type === "milestone") : null;
+  const parentOptions = historicalParent ? [historicalParent] : parents;
   const archivedAt = Object.hasOwn(detail || {}, "archivedAt") ? detail.archivedAt : current?.archivedAt;
   const readOnly = Boolean(projectArchived || archivedAt || selection.editable === false);
   const bug = draft.type === "bug";
@@ -436,8 +440,8 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         </label>
         {!bug && <label>Discipline<Select disabled={Boolean(id && model.role !== "owner")} options={disciplines} value={draft.discipline} onChange={event => field("discipline", event.target.value)} /></label>}
         <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
-        {parentTypes[draft.type].length > 0 && <label>Parent
-          <Select aria-label="Parent" placeholder="No parent" options={optionMap(parents)} required={draft.type === "subtask"}
+        {(allowedParentTypes.length > 0 || historicalParent) && <label>Parent
+          <Select aria-label="Parent" placeholder="No parent" options={optionMap(parentOptions)} required={draft.type === "subtask"}
             value={draft.parentId || ""} onChange={event => field("parentId", event.target.value || null)} />
         </label>}
         {bug && <>

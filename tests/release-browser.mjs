@@ -648,17 +648,16 @@ try {
   const dashboardTicket = await createFixture({
     title: "Follow up on the delivery blocker", status: "blocked", assigneeId: project.owner,
   });
-  const dashboardMilestone = await createFixture({
-    title: "Finish the delivery milestone", type: "milestone",
-    dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
-  });
+  const daysAway = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
   const planRelease = await createFixture({
-    title: "Prepare the release", type: "release", parentId: dashboardMilestone.id,
+    title: "Prepare the release", type: "release", status: "in_progress", dueDate: daysAway(21),
+  });
+  const dashboardMilestone = await createFixture({
+    title: "Finish the delivery milestone", type: "milestone", parentId: planRelease.id, dueDate: daysAway(7),
   });
   const planTask = await createFixture({
-    title: "Fix the release blocker", parentId: planRelease.id, status: "blocked", priority: "critical",
+    title: "Fix the release blocker", parentId: dashboardMilestone.id, status: "blocked", priority: "critical",
   });
-  const daysAway = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
   const reachedMilestone = await createFixture({ title: "Prototype signed off", type: "milestone", dueDate: daysAway(-7) });
   await createFixture({ title: "Verify the prototype", parentId: reachedMilestone.id, status: "done", discipline: "qa" });
   const futureMilestone = await createFixture({ title: "Rollout to pilot teams", type: "milestone", dueDate: daysAway(35) });
@@ -670,11 +669,16 @@ try {
   const journey = page.getByRole("region", { name: "Project journey", exact: true });
   const datedTargets = journey.getByRole("group", { name: "Dated delivery targets", exact: true });
   const achievedStop = datedTargets.getByRole("button", { name: /Prototype signed off/ });
+  const releaseStop = datedTargets.getByRole("button", { name: /Prepare the release/ });
   const blockedStop = datedTargets.getByRole("button", { name: /Finish the delivery milestone/ });
   assert.equal(await achievedStop.getAttribute("data-state"), "done");
   assert.equal(await achievedStop.getAttribute("data-latest"), "true");
   assert.equal(await blockedStop.getAttribute("data-state"), "blocked");
   assert.equal(await blockedStop.getAttribute("data-current"), "true");
+  assert.equal(await releaseStop.getAttribute("data-state"), "blocked");
+  assert.equal(await releaseStop.getAttribute("data-current"), "true");
+  const releaseDetail = journey.getByRole("region", { name: planRelease.title, exact: true });
+  await releaseDetail.getByText(planTask.title, { exact: true }).first().waitFor();
   assert.equal(await datedTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("data-state"), "planned");
   assert.equal(await datedTargets.getByRole("button", { name: /Launch follow-up/ }).count(), 0);
   await journey.getByLabel("Unscheduled targets", { exact: true }).selectOption({ label: "Milestone · Launch follow-up" });
@@ -682,9 +686,11 @@ try {
   await blockedStop.click();
   const milestoneDetail = journey.getByRole("region", { name: dashboardMilestone.title, exact: true });
   await milestoneDetail.getByText(planTask.title, { exact: true }).first().waitFor();
+  await milestoneDetail.getByRole("button", { name: /Prepare the release/ }).waitFor();
   await screenshot(page, "02-project-journey", true);
   await milestoneDetail.getByRole("button", { name: "Open milestone ticket", exact: true }).click();
   await dialog.getByRole("heading", { name: "Work item #" + dashboardMilestone.number, exact: true }).waitFor();
+  assert.equal(await dialog.getByLabel("Parent", { exact: true }).inputValue(), planRelease.id);
   await screenshot(page, "03-milestone-ticket");
   await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
   await projectNav.getByRole("link", { name: "Backlog", exact: true }).click();
@@ -692,8 +698,8 @@ try {
   const critical = priorityBacklog.getByRole("region", { name: "Critical priority", exact: true });
   await critical.getByRole("button", { name: "#" + planTask.number + " " + planTask.title, exact: true }).waitFor();
   assert.match(await priorityBacklog.getByRole("heading", { level: 3 }).first().textContent(), /^Critical priority/);
-  await critical.getByRole("button", { name: "Open parent #" + planRelease.number + " " + planRelease.title, exact: true }).click();
-  await dialog.getByRole("heading", { name: "Work item #" + planRelease.number, exact: true }).waitFor();
+  await critical.getByRole("button", { name: "Open parent #" + dashboardMilestone.number + " " + dashboardMilestone.title, exact: true }).click();
+  await dialog.getByRole("heading", { name: "Work item #" + dashboardMilestone.number, exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
   assert.equal(await priorityBacklog.getByRole("button", { name: "#" + dashboardMilestone.number + " " + dashboardMilestone.title, exact: true }).count(), 0);
   await screenshot(page, "04-priority-backlog");
@@ -707,25 +713,72 @@ try {
   const planReleaseButton = workTree.getByRole("button", {
     name: "#" + planRelease.number + " " + planRelease.title, exact: true,
   });
+  const milestoneButton = workTree.getByRole("button", {
+    name: "#" + dashboardMilestone.number + " " + dashboardMilestone.title, exact: true,
+  });
   await planReleaseButton.waitFor();
   await workTree.getByText("1 blocked ticket", { exact: true }).first().waitFor();
   await page.getByRole("searchbox", { name: "Search work", exact: true }).fill(planTask.title);
   await planReleaseButton.waitFor();
   await page.getByRole("searchbox", { name: "Search work", exact: true }).fill("");
   await workTree.getByRole("button", { name: "Collapse all", exact: true }).click();
-  await planReleaseButton.waitFor({ state: "hidden" });
-  await workTree.getByRole("button", { name: "Expand all", exact: true }).click();
   await planReleaseButton.waitFor();
+  await milestoneButton.waitFor({ state: "hidden" });
+  await workTree.getByRole("button", { name: "Expand all", exact: true }).click();
+  await milestoneButton.waitFor();
   await workTree.getByRole("button", { name: "#" + planTask.number + " " + planTask.title, exact: true }).waitFor();
   await workTree.getByRole("button", { name: "#" + qaHierarchyTicket.number + " " + qaHierarchyTicket.title, exact: true }).waitFor();
   await screenshot(page, "05-work-tree");
-  await workTree.getByRole("button", { name: "Add child to " + dashboardMilestone.title, exact: true }).click();
+  await workTree.getByRole("button", { name: "Add release", exact: true }).click();
   assert.equal(await dialog.getByLabel("Type", { exact: true }).inputValue(), "release");
-  assert.equal(await dialog.getByLabel("Parent", { exact: true }).inputValue(), dashboardMilestone.id);
+  assert.equal(await dialog.getByLabel("Parent", { exact: true }).count(), 0);
+  await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await workTree.getByRole("button", { name: "Add milestone", exact: true }).click();
+  assert.equal(await dialog.getByLabel("Type", { exact: true }).inputValue(), "milestone");
+  assert.equal(await dialog.getByLabel("Parent", { exact: true }).inputValue(), "");
+  await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await workTree.getByRole("button", { name: "Add child to " + planRelease.title, exact: true }).click();
+  assert.equal(await dialog.getByLabel("Type", { exact: true }).inputValue(), "milestone");
+  assert.deepEqual(await dialog.getByLabel("Parent", { exact: true }).locator("option").evaluateAll(options => options.map(option => option.value)), ["", planRelease.id]);
+  assert.equal(await dialog.getByLabel("Parent", { exact: true }).inputValue(), planRelease.id);
   await dialog.getByLabel("Title", { exact: true }).fill("Prepare the pilot handoff");
   await dialog.getByRole("button", { name: "Create item", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await workTree.getByRole("button", { name: /^#\d+ Prepare the pilot handoff$/ }).waitFor();
+  await workTree.getByRole("button", { name: "Add child to " + dashboardMilestone.title, exact: true }).click();
+  assert.equal(await dialog.getByLabel("Type", { exact: true }).inputValue(), "objective");
+  assert.equal(await dialog.getByLabel("Parent", { exact: true }).inputValue(), dashboardMilestone.id);
+  await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
+  const historicalMilestone = await createFixture({ title: "Historical milestone", type: "milestone" });
+  const historicalRelease = await createFixture({ title: "Historical release", type: "release" });
+  const { Graph } = require(resolve(backend, "src/modules/squash/work/model"));
+  const historySeed = await Graph.updateOne({ _id: project._id, "items.id": historicalRelease.id }, {
+    $set: { "items.$.parentId": historicalMilestone.id },
+    $inc: { revision: 1 },
+  });
+  assert.equal(historySeed.modifiedCount, 1);
+  await page.goto(overviewPath + "/tickets/" + historicalRelease.number);
+  const historicalParent = dialog.getByLabel("Parent", { exact: true });
+  await historicalParent.waitFor();
+  assert.deepEqual(await historicalParent.locator("option").evaluateAll(options => options.map(option => option.value)), ["", historicalMilestone.id]);
+  assert.equal(await historicalParent.inputValue(), historicalMilestone.id);
+  const saveHistoricalRelease = async () => {
+    const [saved] = await Promise.all([
+      page.waitForResponse(response => response.url() === root + "/" + historicalRelease.id && response.request().method() === "PATCH"),
+      dialog.getByRole("button", { name: "Save changes", exact: true }).click(),
+    ]);
+    assert.equal(saved.status(), 200, await saved.text());
+    await dialog.waitFor({ state: "hidden" });
+    return saved.json();
+  };
+  await dialog.getByLabel("Title", { exact: true }).fill("Historical release with updated title");
+  assert.equal((await saveHistoricalRelease()).parentId, historicalMilestone.id);
+  await page.goto(overviewPath + "/tickets/" + historicalRelease.number);
+  await historicalParent.selectOption("");
+  assert.equal((await saveHistoricalRelease()).parentId, null);
+  await page.goto(overviewPath + "/tickets/" + historicalRelease.number);
+  await dialog.getByLabel("Type", { exact: true }).waitFor();
+  assert.equal(await historicalParent.count(), 0);
   await page.goto(selectedPath);
   await page.getByRole("heading", { name: "Engineering work", exact: true }).waitFor();
   assert.equal(await page.getByRole("region", { name: "Release and milestone hierarchy", exact: true }).count(), 0);
@@ -1134,6 +1187,8 @@ try {
     console.log("Tab return kept the board, selection, filter, scroll and draft visible during authenticated background refresh");
 
     const unpublishedDescription = "Synthetic description excluded from the public snapshot";
+    const publicRelease = await addTicket({ title: "Sample delivery release", type: "release" });
+    const publicMilestone = await addTicket({ title: "Sample delivery milestone", type: "milestone", parentId: publicRelease.id });
     let publicBug = await addTicket({
       title: "Validate published ticket grouping",
       type: "bug",
@@ -1160,7 +1215,7 @@ try {
     await projectSettings.getByRole("button", { name: "Save visibility", exact: true }).click();
     await projectSettings.getByRole("link", { name: "Open public project page" }).waitFor();
     await projectSettings.getByRole("button", { name: "Public demo", exact: true }).click();
-    for (const item of [demoItems[0], demoItems[14], publicBug]) {
+    for (const item of [demoItems[0], demoItems[14], publicRelease, publicMilestone, publicBug]) {
       await projectSettings.getByLabel("#" + item.number + " " + item.title).check();
     }
     await projectSettings.getByLabel("I confirm the selected item information can be public.").check();
@@ -1185,6 +1240,7 @@ try {
     await visitor.waitForURL(publicPath);
     await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
     await visitor.getByText("Synthetic demonstration project", { exact: true }).waitFor();
+    await visitor.getByText("Milestone · " + publicRelease.title, { exact: true }).waitFor();
     assert.ok(await fitsViewport());
 
     const showcase = visitor.getByRole("main", { name: "Public demonstration work" });
@@ -1213,6 +1269,12 @@ try {
     await showcase.getByRole("table").getByRole("button", { name: publicBug.title, exact: true }).waitFor();
     await projectSection("Project").getByRole("button", { name: "Work Tree", exact: true }).click();
     const tree = showcase.getByRole("region", { name: "Work tree", exact: true });
+    const publishedMilestone = tree.getByRole("button", { name: "#" + publicMilestone.number + " " + publicMilestone.title, exact: true });
+    await publishedMilestone.waitFor();
+    await tree.getByRole("button", { name: "Collapse " + publicRelease.title, exact: true }).click();
+    await publishedMilestone.waitFor({ state: "hidden" });
+    await tree.getByRole("button", { name: "Expand " + publicRelease.title, exact: true }).click();
+    await publishedMilestone.waitFor();
     const child = tree.getByRole("button", { name: "#" + publicBug.number + " " + publicBug.title, exact: true });
     await tree.getByRole("button", { name: "Collapse " + demoItems[0].title, exact: true }).click();
     await child.waitFor({ state: "hidden" });

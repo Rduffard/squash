@@ -62,14 +62,13 @@ function summarize(model) {
     }];
   }));
 
-  const milestones = currentTargets(targets, "milestone");
-  const milestoneIds = new Set(milestones.items.map(item => item.id));
-  const releasesInScope = currentTargets(targets, "release", item => milestoneIds.has(item.parentId));
-  const activeReleases = currentTargets(targets, "release", item => activeStatuses.has(item.status));
-  const scopedUnscheduled = targets.filter(item => item.type === "release" && !item.complete && !item.dueDate && milestoneIds.has(item.parentId));
-  const scopedReleases = releasesInScope.items.length ? releasesInScope : { items: scopedUnscheduled, label: "Unscheduled releases in scope" };
-  const releases = activeReleases.items.length && !releasesInScope.items.some(item => activeStatuses.has(item.status))
-    ? activeReleases : scopedReleases.items.length ? scopedReleases : currentTargets(targets, "release");
+  const releases = currentTargets(targets, "release");
+  const releaseIds = new Set(releases.items.map(item => item.id));
+  const inReleaseScope = item => releaseIds.has(item.parentId);
+  const milestonesInScope = currentTargets(targets, "milestone", inReleaseScope);
+  const unscheduledMilestones = targets.filter(item => item.type === "milestone" && !item.complete && !item.dueDate && inReleaseScope(item));
+  const milestones = milestonesInScope.items.length ? milestonesInScope : unscheduledMilestones.length
+    ? { items: unscheduledMilestones, label: "Unscheduled milestones in scope" } : currentTargets(targets, "milestone");
   const achievements = active.filter(item => planningTypes.has(item.type) && item.complete).sort((a, b) => compareDates(b, a));
   const activity = active.map(item => ({ item, time: Date.parse(item.updatedAt || item.createdAt) }))
     .filter(entry => Number.isFinite(entry.time)).sort((a, b) => b.time - a.time);
@@ -180,7 +179,7 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
   const { items, active, targets, targetDetails, milestones, releases, achievements, blocked, defects, assignments, deadlines, activity, people } = summary;
   const [selectedId, setSelectedId] = useState(null);
   const currentIds = new Set([...milestones.items, ...releases.items].map(item => item.id));
-  const defaultTarget = milestones.items[0] || releases.items[0] || targets.find(item => item.complete) || targets[0];
+  const defaultTarget = releases.items[0] || milestones.items[0] || targets.find(item => item.complete) || targets[0];
   const selected = targets.find(item => item.id === selectedId) || defaultTarget;
   const { done, total } = model.progress;
   const dueSoon = deadlines.filter(item => item.dueDate >= today);
@@ -204,8 +203,8 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
     <ProjectJourney {...{ targets, targetDetails, currentIds, today, selected }} select={setSelectedId} progress={model.progress} empty={!active.length}
       onWorkTree={() => navigate("tree")}
       current={active.length > 0 && <dl className="sq-journey-current">
-        <TargetLinks plan={milestones} select={setSelectedId} selectedId={selected?.id} />
         <TargetLinks plan={releases} select={setSelectedId} selectedId={selected?.id} />
+        <TargetLinks plan={milestones} select={setSelectedId} selectedId={selected?.id} />
       </dl>}
       detail={selected && <TargetDetail item={selected} detail={targetDetails.get(selected.id)} {...{ items, edit, today }} />} />
 

@@ -6,7 +6,7 @@ import { disciplines, isBlocked, isReadyToStart, itemLabel, planningTypes, prior
 import "./ProjectHierarchy.css";
 
 const priorityOrder = Object.keys(priorities).reverse();
-const childTypes = { milestone: "release", release: "objective", objective: "task", task: "subtask", bug: "subtask" };
+const childTypes = { release: "milestone", milestone: "objective", objective: "task", task: "subtask", bug: "subtask" };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
 function ancestors(item, items) {
@@ -217,7 +217,10 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
           <button type="button" onClick={() => setClosed(new Set())}>Expand all</button>
           <button type="button" onClick={() => setClosed(new Set(expandable))}>Collapse all</button>
         </>}
-        {canCreatePlanning && create && <button type="button" onClick={() => create({ type: "milestone" })}>Add milestone</button>}
+        {canCreatePlanning && create && <>
+          <button type="button" onClick={() => create({ type: "release" })}>Add release</button>
+          <button type="button" onClick={() => create({ type: "milestone" })}>Add milestone</button>
+        </>}
       </div>
     </header>
     {groups.size ? branch(null) : <p className="wm-empty">{filtered ? "No work items match these filters." : "Your project hierarchy is empty."}</p>}
