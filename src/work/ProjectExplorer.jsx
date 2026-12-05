@@ -3,9 +3,9 @@ import { ChevronDown, ChevronRight, Folder, Settings2 } from "lucide-react";
 import { explorerGroups } from "./workspaceViews.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 
-export default function ProjectExplorer({ view, setView, canManage, openSettings, onNavigate }) {
+export default function ProjectExplorer({ view, setView, canManage, openSettings, onNavigate, preferenceScope }) {
   const id = useId();
-  const [closed, setClosed] = useWorkspacePreference("folders", {});
+  const [closed, setClosed] = useWorkspacePreference("folders", {}, preferenceScope);
   function go(key) {
     setView(key);
     onNavigate();

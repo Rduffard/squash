@@ -74,8 +74,27 @@ try {
     await page.getByRole("heading", { name: "Dashboard", exact: true }).waitFor();
   };
   await page.goto(origin + "/");
-  await page.getByRole("link", { name: "Enter", exact: true }).click();
+  await page.getByRole("heading", { name: /make work\s+click\./i }).waitFor();
+  const linty = page.getByRole("img", { name: /Linty/ });
+  await linty.locator("canvas").waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.locator('.sq-entry-scene[data-motion="off"]').waitFor();
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.locator('.sq-entry-scene[data-motion="on"]').waitFor();
+  await page.getByRole("link", { name: "Enter Squash", exact: true }).click();
   await page.waitForURL("**/login");
+  await page.getByRole("heading", { name: "Sign in to Squash", exact: true }).waitFor();
+  await page.getByLabel("Email").fill(credentials.email);
+  await page.getByLabel("Password").fill("Wrong-password-123!");
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await page.getByRole("alert").waitFor();
+  assert.equal(new URL(page.url()).pathname, "/login");
   await enterCredentials();
   await page.getByRole("heading", { name: "No projects yet", exact: true }).waitFor();
 
@@ -1013,6 +1032,25 @@ try {
     await foreground.close();
     console.log("Tab return kept the board, selection, filter, scroll and draft visible during authenticated background refresh");
 
+    const unpublishedDescription = "Synthetic description excluded from the public snapshot";
+    let publicBug = await addTicket({
+      title: "Validate published ticket grouping",
+      type: "bug",
+      description: unpublishedDescription,
+      parentId: demoItems[0].id,
+    });
+    for (const status of ["ready", "in_progress", "review", "in_qa"]) {
+      const response = await page.request.patch(fixtureRoot + "/work/" + publicBug.id, {
+        headers: auth,
+        data: { status, version: publicBug.version, ...(status === "review" && {
+          implementationRevision: "demo-fixture-revision",
+          implementationEvidence: "Synthetic evidence excluded from the public snapshot",
+        }) },
+      });
+      assert.equal(response.status(), 200, await response.text());
+      publicBug = await response.json();
+    }
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.getByRole("button", { name: "Project settings", exact: true }).click();
     await settings.getByRole("button", { name: "Visibility", exact: true }).click();
     await settings.getByLabel("Project visibility").selectOption("public");
@@ -1021,22 +1059,104 @@ try {
     await settings.getByRole("button", { name: "Save visibility", exact: true }).click();
     await settings.getByRole("link", { name: "Open public project page" }).waitFor();
     await settings.getByRole("button", { name: "Public demo", exact: true }).click();
-    await settings.getByLabel("#" + demoItems[0].number + " " + demoItems[0].title).check();
-    await settings.getByLabel("#" + demoItems[14].number + " " + demoItems[14].title).check();
+    for (const item of [demoItems[0], demoItems[14], publicBug]) {
+      await settings.getByLabel("#" + item.number + " " + item.title).check();
+    }
     await settings.getByLabel("I confirm the selected item information can be public.").check();
     await settings.getByRole("button", { name: "Publish demonstration", exact: true }).click();
     await settings.getByText("Demonstration published.").waitFor();
-    const visitor = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const visitor = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    await visitor.context().addCookies([{ name: "fixture", value: "public-isolation", url: origin }]);
+    const publicReads = [];
+    visitor.on("request", request => {
+      if (request.url().startsWith(origin + "/squash/")) publicReads.push(request);
+    });
     await visitor.goto(origin + "/");
-    await visitor.getByRole("link", { name: "Explore " + fixtureName, exact: true }).click();
-    const showcase = visitor.getByRole("region", { name: "Public demonstration work" });
-    await showcase.getByRole("heading", { name: "#" + demoItems[0].number + " " + demoItems[0].title, exact: true }).waitFor();
-    assert.equal(await showcase.getByRole("heading", { name: "#" + demoItems[1].number + " " + demoItems[1].title, exact: true }).count(), 0);
-    await showcase.getByLabel("Find work").fill("ready");
-    assert.equal(await showcase.getByRole("heading", { level: 3 }).count(), 1);
+    await visitor.getByRole("heading", { name: /make work\s+click\./i }).waitFor();
+    const fitsViewport = () => visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    assert.ok(await fitsViewport());
+    assert.ok(await visitor.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches));
+    const mobileLinty = visitor.getByRole("img", { name: /Linty/ });
+    await mobileLinty.locator("img").waitFor();
+    assert.equal(await mobileLinty.locator("canvas").isVisible(), false);
+    await visitor.getByRole("link", { name: "Explore the public demo", exact: true }).click();
+    const publicPath = origin + "/public/project/" + fixtureId;
+    await visitor.waitForURL(publicPath);
+    await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
+    await visitor.getByText("Synthetic demonstration project", { exact: true }).waitFor();
+    assert.ok(await fitsViewport());
+
+    const showcase = visitor.getByRole("main", { name: "Public demonstration work" });
+    const projectSection = (name) => visitor.getByRole("group", { name, exact: true });
+    await visitor.getByRole("button", { name: "Open navigation", exact: true }).click();
+    await projectSection("Engineering").getByRole("button", { name: "Engineering work", exact: true }).click();
+    const board = showcase.getByLabel("Kanban board", { exact: true });
+    await board.waitFor();
+    assert.ok(await fitsViewport());
+    await visitor.setViewportSize({ width: 1440, height: 900 });
+    const ticket = (item) => board.getByRole("button", { name: item.title, exact: true });
+    await ticket(demoItems[0]).waitFor();
+    await ticket(demoItems[14]).waitFor();
+    assert.equal(await ticket(demoItems[1]).count(), 0);
+    assert.equal(await board.getByTitle("Ticket actions", { exact: true }).count(), 0);
+    assert.equal(await board.locator('[draggable="true"]').count(), 0);
+    const publicSearch = showcase.getByRole("searchbox", { name: "Search work", exact: true });
+    await publicSearch.fill("Board sample ready");
+    await ticket(demoItems[0]).waitFor({ state: "hidden" });
+    await ticket(demoItems[14]).waitFor();
+    await publicSearch.fill("");
+
+    await projectSection("QA").getByRole("button", { name: "QA work", exact: true }).click();
+    await ticket(publicBug).waitFor();
+    await showcase.getByRole("button", { name: "List", exact: true }).click();
+    await showcase.getByRole("table").getByRole("button", { name: publicBug.title, exact: true }).waitFor();
+    await projectSection("Project").getByRole("button", { name: "Work Tree", exact: true }).click();
+    const tree = showcase.getByRole("region", { name: "Work tree", exact: true });
+    const child = tree.getByRole("button", { name: "#" + publicBug.number + " " + publicBug.title, exact: true });
+    await tree.getByRole("button", { name: "Collapse " + demoItems[0].title, exact: true }).click();
+    await child.waitFor({ state: "hidden" });
+    await tree.getByRole("button", { name: "Expand " + demoItems[0].title, exact: true }).click();
+    await child.click();
+    const details = visitor.getByRole("dialog", { name: "Work item #" + publicBug.number, exact: true });
+    await details.getByText(publicBug.title, { exact: true }).waitFor();
+    assert.equal(new URL(visitor.url()).searchParams.get("item"), String(publicBug.number));
+    await visitor.reload();
+    await details.getByText(publicBug.title, { exact: true }).waitFor();
+    assert.equal(await details.getByText(unpublishedDescription, { exact: true }).count(), 0);
+    assert.equal(await details.getByRole("button", { name: /save changes|post comment/i }).count(), 0);
+    assert.equal(await showcase.getByRole("button", { name: /new item|project settings/i }).count(), 0);
+    await details.getByRole("button", { name: "Close dialog", exact: true }).click();
+    assert.equal(new URL(visitor.url()).searchParams.get("item"), null);
+
+    await visitor.getByRole("link", { name: "Sign in", exact: true }).click();
+    await visitor.waitForURL(origin + "/login");
+    await visitor.setViewportSize({ width: 390, height: 844 });
+    await visitor.getByRole("heading", { name: "Sign in to Squash", exact: true }).waitFor();
+    await visitor.getByLabel("Email").waitFor();
+    assert.ok(await fitsViewport());
+    await visitor.getByRole("link", { name: "Public demo", exact: true }).click();
+    await visitor.waitForURL(publicPath);
+    await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
+    await visitor.getByRole("link", { name: "Home", exact: true }).click();
+    await visitor.waitForURL(origin + "/");
+    const signedVisitor = await browser.newPage({ storageState: await page.context().storageState() });
+    const signedPublicRead = signedVisitor.waitForRequest(fixtureRoot + "/public");
+    await signedVisitor.goto(publicPath);
+    await signedVisitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
+    assert.ok(await signedVisitor.evaluate(() => Boolean(localStorage.getItem("cw_auth"))));
+    publicReads.push(await signedPublicRead);
+    const allowedReads = [projectList + "/demos", fixtureRoot + "/public"];
+    assert.deepEqual([...new Set(publicReads.map(request => request.url()))].sort(), allowedReads.sort());
+    for (const request of publicReads) {
+      const headers = await request.allHeaders();
+      assert.equal(request.method(), "GET");
+      assert.equal(headers.authorization, undefined);
+      assert.equal(headers.cookie, undefined);
+    }
     assert.equal((await visitor.request.get(fixtureRoot + "/work")).status(), 401);
-    await visitor.close();
+    await Promise.all([visitor.close(), signedVisitor.close()]);
     await settings.getByRole("button", { name: "Close dialog", exact: true }).click();
+    console.log("Public demo navigation, read-only workspace, hierarchy, ticket links and data isolation passed");
   }
 
   await page.getByRole("link", { name: "Back to Dashboard", exact: true }).click();

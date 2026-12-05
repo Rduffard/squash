@@ -1,0 +1,146 @@
+.sq-public-project .sq-layout {
+  --sq-rail: #211713;
+  --sq-rail-ink: var(--public-paper);
+  --sq-rail-muted: var(--public-muted);
+  --sq-rail-line: var(--public-line);
+  --sq-orange: var(--public-orange);
+  --sq-content: var(--public-ink);
+  min-height: calc(100dvh - 76px);
+  border-block: 1px solid var(--public-line);
+}
+
+.sq-public-project .sq-explorer {
+  height: calc(100dvh - 76px);
+}
+
+.sq-public-project .sq-wordmark {
+  font-size: .88rem;
+  letter-spacing: -.015em;
+}
+
+.sq-public-project .sq-wordmark i { width: 10px; height: 10px; }
+
+.sq-public-context {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 10px;
+  margin: 0 3px 16px;
+  border-block-start: 1px solid var(--sq-rail-line);
+  color: var(--sq-rail-muted);
+  font-size: .73rem;
+}
+
+.sq-public-context svg { color: var(--sq-orange); flex: none; }
+
+.sq-public-project .sq-public-workspace {
+  --wm-bg: var(--public-ink);
+  --wm-panel: #251a16;
+  --wm-raised: #31221c;
+  --wm-ink: var(--public-paper);
+  --wm-muted: var(--public-muted);
+  --wm-line: var(--public-line);
+  --wm-accent: var(--public-orange);
+  --wm-accent-ink: var(--public-ink);
+  padding: clamp(18px, 3vw, 44px);
+}
+
+.sq-public-project .wm-overview-intro {
+  isolation: isolate;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 190px;
+  padding: clamp(18px, 3.5vw, 45px);
+  overflow: hidden;
+  border: 1px solid #ff914f47;
+  border-radius: 15px;
+  background: radial-gradient(ellipse at 94% 103%, #70351f, transparent 52%),
+    linear-gradient(110deg, #302017, #241612 70%);
+}
+
+.sq-public-project .wm-overview-intro::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: clamp(220px, 33vw, 520px);
+  aspect-ratio: 1;
+  right: 0;
+  top: 50%;
+  transform: translate(12%, -35%);
+  border: 1px solid #ffad7030;
+  border-radius: 48% 52% 46% 54%;
+  box-shadow: inset 0 0 0 24px #ffad7009, 0 0 0 24px #ffad700b, 0 0 0 48px #ffad7009;
+  pointer-events: none;
+}
+
+.sq-public-project .wm-overview-intro h1 {
+  font-family: var(--public-display);
+  font-size: clamp(2.1rem, 5.3vw, 4.4rem);
+  font-weight: 750;
+  letter-spacing: -.065em;
+}
+
+.sq-public-project .wm-overview-intro p { max-width: 60ch; color: #e0bfae; }
+
+.sq-public-overview-linty {
+  width: clamp(106px, 20vw, 234px);
+  height: auto;
+  flex: none;
+  filter: drop-shadow(0 12px 12px #10060577);
+}
+
+.sq-public-project .wm-overview-disciplines > div { grid-template-columns: minmax(0, 1fr); }
+.sq-public-project .wm-overview-disciplines .wm-plan-link { font-size: .86rem; }
+.wm .sq-public-qa-note { color: var(--wm-muted); margin-top: 7px; }
+.sq-public-project .wm-ticket-card .wm-card-top { padding-inline-end: 0; }
+.sq-public-project .wm-board--qa { --wm-lanes: 2; }
+.sq-public-project .wm-board--qa .wm-lane[data-status=in_qa] { --lane-color: #ff914f; }
+
+.sq-public-project-state {
+  display: grid;
+  place-items: center;
+  min-height: calc(100dvh - 150px);
+  padding: 24px;
+}
+
+.sq-public-project-state h1 { font-size: clamp(1.9rem, 5vw, 3.4rem); letter-spacing: -.055em; }
+
+.sq-published-ticket {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--ticket-pad) 24px;
+}
+
+.sq-published-ticket dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 9px;
+  margin-block: 16px 22px;
+}
+
+.sq-published-ticket dl div {
+  padding: 10px 12px;
+  background: var(--wm-raised);
+  border: 1px solid var(--wm-line);
+  border-radius: 8px;
+}
+
+.sq-published-ticket dt { color: var(--wm-muted); font-size: .75rem; }
+.sq-published-ticket dd { margin-top: 5px; }
+.sq-published-relations { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.sq-published-relations h4 { font-size: .78rem; color: var(--wm-muted); }
+.sq-published-relations ul { list-style: none; }
+
+@media (max-width: 800px) {
+  .sq-public-project .sq-explorer { height: 100dvh; }
+  .sq-public-project .wm-overview-intro { min-height: 0; }
+}
+
+@media (max-width: 520px) {
+  .sq-public-project .wm-overview-intro { align-items: end; gap: 2px; padding: 20px 12px 20px 16px; }
+  .sq-public-overview-linty { width: clamp(70px, 22vw, 110px); }
+}

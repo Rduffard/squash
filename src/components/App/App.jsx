@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useMatch } from "react-router-dom";
+import PublicDemo from "../PublicEntry/PublicDemo.jsx";
 import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayout.jsx";
 import Landing from "../../pages/Landing/Landing.jsx";
@@ -102,6 +103,7 @@ function App() {
   const dashboardLoading = Boolean((projectsKey && !currentSummary) || (!projects && !catalogError));
 
   return <Routes>
+    <Route path="/public/demo" element={<PublicDemo />} />
     <Route path="/public/project/:projectId" element={<PublicProject />} />
     <Route path="/" element={<Landing />} />
     <Route path="/login" element={<Login />} />

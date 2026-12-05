@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { ArrowRight } from "lucide-react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import PublicEntry from "../../components/PublicEntry/PublicEntry.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
-import "../../styles/entry.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
 
@@ -53,53 +54,50 @@ function Login() {
 
   if (!isLoading && user) return <Navigate to={from} replace />;
   return (
-    <main className="sq-entry">
-      <section className="sq-entry-card">
-        <Link to="/" className="sq-wordmark"><i aria-hidden="true" />Squash</Link>
-        <h1>Sign in to Squash</h1>
-        {isLoading ? (
-          <p role="status">{isSigningOut ? "Signing out…" : "Checking your Crossworld session…"}</p>
-        ) : (
-          <>
-            <p>Use your Crossworld account to sign in.</p>
+    <PublicEntry variant="login">
+      <h1>Sign in to Squash</h1>
+      {isLoading ? (
+        <p role="status">{isSigningOut ? "Signing out…" : "Checking your Crossworld session…"}</p>
+      ) : (
+        <>
+          <p className="sq-public-intro">Use your Crossworld account to sign in.</p>
 
-            <form className="sq-entry-form" onSubmit={handleSubmit}>
-              <label>
-                Email
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="email"
-                  required
-                />
-              </label>
+          <form className="sq-public-form" onSubmit={handleSubmit}>
+            <label>
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                required
+              />
+            </label>
 
-              <label>
-                Password
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-              </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </label>
 
-              {error && <p className="sq-entry-error" role="alert">{error}</p>}
+            {error && <p className="sq-public-error" role="alert">{error}</p>}
 
-              <button className="sq-entry-primary" type="submit" disabled={pending}>
-                Log in
-              </button>
-            </form>
+            <button className="sq-public-action" type="submit" disabled={pending}>
+              {pending ? "Logging in…" : "Log in"} <ArrowRight aria-hidden="true" size={18} />
+            </button>
+          </form>
 
-            <p>
-              New to Squash? <Link to="/register" state={location.state}>Create an account</Link>
-            </p>
-          </>
-        )}
-      </section>
-    </main>
+          <p className="sq-public-register">
+            New to Squash? <Link to="/register" state={location.state}>Create an account</Link>
+          </p>
+        </>
+      )}
+    </PublicEntry>
   );
 }
 

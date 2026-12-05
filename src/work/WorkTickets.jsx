@@ -15,7 +15,7 @@ export function TicketType({ item }) {
   return <span className="wm-ticket-type" data-type={item.type}><Icon size={14} aria-hidden="true" />{types[item.type]}</span>;
 }
 
-function TicketPriority({ item }) {
+export function TicketPriority({ item }) {
   const Icon = priorityIcons[item.priority] || Equal;
   return <span className="wm-priority" data-priority={item.priority}><Icon size={14} aria-hidden="true" />{priorities[item.priority]}</span>;
 }
@@ -26,7 +26,7 @@ function AssignedTo({ name, compact = false }) {
   return <span className="wm-assignee"><span className="wm-avatar" aria-hidden="true">{initials || "–"}</span><span>{name || "Unassigned"}</span></span>;
 }
 
-function TicketStatus({ item }) {
+export function TicketStatus({ item }) {
   const status = (item.type === "bug" ? bugStatuses : statuses)[item.status];
   return <span className="wm-ticket-status" data-status={item.status}><i aria-hidden="true" />{status}</span>;
 }
@@ -43,12 +43,12 @@ function TicketReadiness({ item, items, compact }) {
   return compact ? null : <span className="wm-muted">—</span>;
 }
 
-export function TicketCard({ item, people, items, edit, change, canEdit, canAssign, busy, selected, setDragging }) {
+export function TicketCard({ item, people, items, edit, change, canEdit, canAssign, busy, selected, setDragging, publicPreview }) {
   const movable = item.type !== "bug" && canEdit && !(item.automaticCompletion && item.complete);
   const parent = items.get(item.parentId);
   return <article className="wm-card wm-ticket-card" data-selected={selected}
     data-blocked={Boolean(!item.complete && (item.status === "blocked" || item.waitingOn.length || item.revalidationIds?.length))}
-    draggable={movable && !busy} onDragStart={event => {
+    draggable={Boolean(movable && !busy)} onDragStart={event => {
       if (!movable || busy) { event.preventDefault(); return; }
       event.dataTransfer.setData("application/x-squash-item", item.id);
       event.dataTransfer.effectAllowed = "move";
@@ -60,11 +60,11 @@ export function TicketCard({ item, people, items, edit, change, canEdit, canAssi
     </div>
     <button type="button" className="wm-item-title" title={item.title} onClick={() => edit(item)}>{item.title}</button>
     {parent && <span className="wm-parent" title={parent.title}><GitBranch size={12} aria-hidden="true" />#{parent.number} {parent.title}</span>}
-    <TicketReadiness item={item} items={items} compact />
+    {!publicPreview && <TicketReadiness item={item} items={items} compact />}
     <div className="wm-card-meta">
       <TicketPriority item={item} />
       {item.type === "bug" && <TicketStatus item={item} />}
-      <AssignedTo name={people[item.assigneeId]} compact />
+      {!publicPreview && <AssignedTo name={people[item.assigneeId]} compact />}
     </div>
     {canEdit && <details className="wm-card-menu">
       <summary aria-label={"Ticket actions for " + item.title} title="Ticket actions"><MoreHorizontal size={16} aria-hidden="true" /></summary>
@@ -80,11 +80,11 @@ export function TicketCard({ item, people, items, edit, change, canEdit, canAssi
   </article>;
 }
 
-export function TicketList({ visible, items, people, edit, selectedId, title, filtered }) {
+export function TicketList({ visible, items, people, edit, selectedId, title, filtered, publicPreview }) {
   return <section className="wm-list" aria-label={title}>
     {visible.length ? <div className="wm-table-scroll" tabIndex={0} role="region" aria-label={title + " table"}>
       <table className="wm-table">
-        <thead><tr>{["Ticket", "Title", "Type", "Priority", "Status", "Assignee", "Readiness", "Parent"].map(label =>
+        <thead><tr>{["Ticket", "Title", "Type", "Priority", "Status", ...(publicPreview ? [] : ["Assignee", "Readiness"]), "Parent"].map(label =>
           <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{visible.map(item => {
           const parent = items.get(item.parentId);
@@ -94,8 +94,8 @@ export function TicketList({ visible, items, people, edit, selectedId, title, fi
             <td><TicketType item={item} /></td>
             <td><TicketPriority item={item} /></td>
             <td><TicketStatus item={item} /></td>
-            <td><AssignedTo name={people[item.assigneeId]} /></td>
-            <td><TicketReadiness item={item} items={items} /></td>
+            {!publicPreview && <><td><AssignedTo name={people[item.assigneeId]} /></td>
+              <td><TicketReadiness item={item} items={items} /></td></>}
             <td>{parent ? <span className="wm-table-parent" title={parent.title}><span className="wm-ticket-id">#{parent.number}</span> {parent.title}</span> : <span className="wm-muted">—</span>}</td>
           </tr>;
         })}</tbody>

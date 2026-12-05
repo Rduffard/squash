@@ -38,10 +38,10 @@ function DueDate({ date }) {
   return date && <time dateTime={date}>{dateFormat.format(new Date(date + "T00:00:00Z"))}</time>;
 }
 
-function Progress({ value: { done, total }, label }) {
+function Progress({ value: { done, total }, label, publicPreview }) {
   return <div className="wm-plan-progress">
     <progress aria-label={label} max={total || 1} value={done} />
-    <span>{done} / {total} complete</span>
+    <span>{done} / {total} {publicPreview ? "marked done" : "complete"}</span>
   </div>;
 }
 
@@ -102,7 +102,7 @@ function RepositoryOverview({ name }) {
   </OverviewPanel>;
 }
 
-export function ProjectOverview({ project, model, edit, navigate }) {
+export function ProjectOverview({ project, model, edit, navigate, publicPreview }) {
   const items = new Map(model.items.map(item => [item.id, item]));
   const active = model.items.filter(item => !item.archivedAt);
   const incomplete = active.filter(item => !item.complete);
@@ -116,21 +116,24 @@ export function ProjectOverview({ project, model, edit, navigate }) {
 
   return <div className="wm-project-overview">
     <header className="wm-overview-intro">
-      <h1>{project.name}</h1>
-      {project.description && <p>{project.description}</p>}
+      <div>
+        <h1>{project.name}</h1>
+        {project.description && <p>{project.description}</p>}
+      </div>
+      {publicPreview && <img className="sq-public-overview-linty" src={linty} width="384" height="288" alt="Linty, the orange caterpillar" />}
     </header>
     {!active.length ? <section className="wm-overview-empty" aria-label="Empty project">
-      <img src={linty} width="384" height="288" alt="Linty, the orange caterpillar" />
-      <div><h2>No work items yet</h2>
-        <p>Open the backlog to plan the first tickets for this project.</p>
-        <button type="button" className="wm-primary" onClick={() => navigate("backlog")}>Open backlog</button>
+      {!publicPreview && <img src={linty} width="384" height="288" alt="Linty, the orange caterpillar" />}
+      <div><h2>{publicPreview ? "No snapshot published" : "No work items yet"}</h2>
+        <p>{publicPreview ? "This project has shared its overview." : "Open the backlog to plan the first tickets for this project."}</p>
+        {!publicPreview && <button type="button" className="wm-primary" onClick={() => navigate("backlog")}>Open backlog</button>}
       </div>
     </section> :
       <div className="wm-overview-metrics">
-        <section className="wm-overview-completion" aria-label="Project completion">
-          <h2>Project completion</h2>
+        <section className="wm-overview-completion" aria-label={publicPreview ? "Published progress" : "Project completion"}>
+          <h2>{publicPreview ? "Published progress" : "Project completion"}</h2>
           <strong>{total ? `${Math.round(done / total * 100)}%` : "—"}</strong>
-          <Progress value={model.progress} label="Verified project completion" />
+          <Progress value={model.progress} label={publicPreview ? "Tickets marked done" : "Verified project completion"} publicPreview={publicPreview} />
         </section>
         <dl>
           <div><dt>Outstanding work</dt><dd>{total - done}</dd><button type="button" className="wm-plan-link" onClick={() => navigate("backlog")}>Open backlog <span aria-hidden="true">→</span></button></div>
@@ -145,10 +148,10 @@ export function ProjectOverview({ project, model, edit, navigate }) {
           <OverviewList entries={releases} edit={edit} empty="No active releases or milestones."
             describe={item => <>{types[item.type]}{item.parentId && items.has(item.parentId) ? ` · ${items.get(item.parentId).title}` : ""}
               {item.dueDate && <> · <DueDate date={item.dueDate} /></>}</>}
-            trailing={item => <Progress value={item.progress} label={item.title + " completion"} />} />
+            trailing={item => <Progress value={item.progress} label={item.title + " completion"} publicPreview={publicPreview} />} />
         </OverviewPanel>
-        <OverviewPanel heading="Blocked and waiting">
-          <OverviewList entries={blocked} edit={edit} empty="No tickets are blocked or waiting on prerequisites."
+        <OverviewPanel heading={publicPreview ? "Blocked work" : "Blocked and waiting"}>
+          <OverviewList entries={blocked} edit={edit} empty={publicPreview ? "No published tickets are marked Blocked." : "No tickets are blocked or waiting on prerequisites."}
             describe={item => {
               const dependencies = blockers(item, items);
               return dependencies ? `Waiting on ${dependencies}` : currentStatus(item);
@@ -162,7 +165,7 @@ export function ProjectOverview({ project, model, edit, navigate }) {
       </div>}
       <div className="wm-overview-stack">
         {active.length > 0 && <>
-          <OverviewPanel heading="Engineering and QA progress">
+          <OverviewPanel heading={publicPreview ? "Explore the workspaces" : "Engineering and QA progress"}>
             <div className="wm-overview-disciplines">
               {[["engineering", "Engineering"], ["qa", "QA"]].map(([key, label]) => {
                 const tickets = disciplineWork.filter(item => (item.discipline || "engineering") === key);
@@ -171,19 +174,19 @@ export function ProjectOverview({ project, model, edit, navigate }) {
                   <button type="button" className="wm-plan-link" onClick={() => navigate(key + "-work")}>
                     {label} workspace <span aria-hidden="true">→</span>
                   </button>
-                  <Progress value={{ done: completed, total: tickets.length }} label={label + " ticket completion"} />
+                  {!publicPreview && <Progress value={{ done: completed, total: tickets.length }} label={label + " ticket completion"} />}
                 </div>;
               })}
-              <p className="wm-overview-note">Verified delivery tickets by discipline</p>
+              <p className="wm-overview-note">{publicPreview ? "Browse delivery tickets in Engineering and follow bug handoffs in QA." : "Verified delivery tickets by discipline"}</p>
             </div>
           </OverviewPanel>
-          <OverviewPanel heading="Deadlines">
+          {!publicPreview && <OverviewPanel heading="Deadlines">
             <OverviewList entries={deadlines} edit={edit} empty="No deadlines on outstanding work."
               describe={item => types[item.type]}
               trailing={item => <span className="wm-overview-date" data-overdue={item.dueDate < today}>
                 {item.dueDate < today && "Overdue · "}<DueDate date={item.dueDate} />
               </span>} />
-          </OverviewPanel>
+          </OverviewPanel>}
         </>}
         {project.repoFullName && <RepositoryOverview key={project.repoFullName} name={project.repoFullName} />}
       </div>
@@ -226,13 +229,13 @@ function deliveryBlockers(all, items) {
   return counts;
 }
 
-function HierarchyState({ item, items }) {
+function HierarchyState({ item, items, publicPreview }) {
   const blocked = isBlocked(item);
   const requiresRevalidation = item.revalidationIds?.length > 0;
   const note = blocked && blockers(item, items);
   return <div className="wm-plan-state">
     <span className="wm-plan-status" data-state={item.archivedAt ? "archived" : item.complete ? "done" : blocked ? "blocked" : item.status}>
-      {item.archivedAt ? "Archived" : requiresRevalidation ? "Revalidation required" :
+      {publicPreview ? currentStatus(item) : item.archivedAt ? "Archived" : requiresRevalidation ? "Revalidation required" :
         item.complete ? "Verified complete" : note && item.status !== "blocked" ? "Waiting" :
           item.status === "done" && item.type !== "bug" ? "Historical Done" : currentStatus(item)}
     </span>
@@ -248,7 +251,7 @@ function AddChild({ item, create }) {
   </button>;
 }
 
-function PriorityBacklog({ visible, items, people, edit, create }) {
+function PriorityBacklog({ visible, items, people, edit, create, publicPreview }) {
   const byPriority = new Map();
   for (const item of visible) {
     if (!byPriority.has(item.priority)) byPriority.set(item.priority, []);
@@ -276,11 +279,11 @@ function PriorityBacklog({ visible, items, people, edit, create }) {
                   </button>}
                 </div>
               </div>
-              <HierarchyState {...{ item, items }} />
-              <div className="wm-backlog-owner">
+              <HierarchyState {...{ item, items, publicPreview }} />
+              {!publicPreview && <div className="wm-backlog-owner">
                 <span>{people[item.assigneeId] || "Unassigned"}</span>
                 {item.dueDate && <span>Due <DueDate date={item.dueDate} /></span>}
-              </div>
+              </div>}
               <AddChild {...{ item, create }} />
             </li>;
           })}
@@ -295,7 +298,7 @@ const hierarchyLabels = {
   tree: { region: "Work tree", heading: "Project hierarchy", empty: "No work items match this view." },
 };
 
-function PlanningTree({ variant, visible, all, items, edit, create }) {
+function PlanningTree({ variant, visible, all, items, edit, create, publicPreview }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   const id = useId();
   const releases = variant === "releases";
@@ -331,9 +334,9 @@ function PlanningTree({ variant, visible, all, items, edit, create }) {
                 {blockedCount > 0 && <span className="wm-plan-blocked-total">{blockedCount} blocked {blockedCount === 1 ? "ticket" : "tickets"}</span>}
               </div>
             </div>
-            <HierarchyState {...{ item, items }} />
+            <HierarchyState {...{ item, items, publicPreview }} />
             {(releases || children || planningTypes.has(item.type) || item.progress.total > 1) &&
-              <Progress value={item.progress} label={item.title + " progress"} />}
+              <Progress value={item.progress} label={item.title + " progress"} publicPreview={publicPreview} />}
             <AddChild {...{ item, create }} />
           </div>
           {children && open && branch(item.id)}

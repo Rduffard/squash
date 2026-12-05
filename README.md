@@ -13,7 +13,9 @@ React, Vite and React Router use the existing Squash API. The signed-in applicat
 | `/dashboard` | Global dashboard and the Crossworld sign-in handoff destination |
 | `/dashboard/projects` | Project directory |
 | `/dashboard/work/:projectId` | Project workspace. The `view` query selects a destination and `item` opens a ticket. |
-| `/invite#…` and `/public/project/:projectId` | Invitation acceptance and public project demonstration |
+| `/invite#…` | Invitation acceptance |
+| `/public/demo` | Published demo directory. Opens the workspace directly when one demo is available. |
+| `/public/project/:projectId` | Read-only workspace built from the project's published snapshot. The `view` and `item` parameters open a workspace view and a published ticket. |
 
 Browser sign-in retains the requested local path, query and fragment.
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-export function useWorkspacePreference(name, fallback) {
-  const key = "squash:explorer:" + name;
+export function useWorkspacePreference(name, fallback, scope = "explorer") {
+  const key = "squash:" + scope + ":" + name;
   const [value, setValue] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(key)) ?? fallback;

@@ -10,9 +10,9 @@ function clampWidth(width) {
   return Math.max(widthLimits.min, Math.min(widthLimits.max, width));
 }
 
-export default function WorkspaceLayout({ children, projectTools, navigation, applicationLinks, accountControls }) {
-  const [width, setWidth] = useWorkspacePreference("width", 234);
-  const [collapsed, setCollapsed] = useWorkspacePreference("collapsed", false);
+export default function WorkspaceLayout({ children, projectTools, navigation, applicationLinks, accountControls, mainLabel, preferenceScope, workspaceLabel = "Squash" }) {
+  const [width, setWidth] = useWorkspacePreference("width", 234, preferenceScope);
+  const [collapsed, setCollapsed] = useWorkspacePreference("collapsed", false, preferenceScope);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const resizeStart = useRef(null);
@@ -56,13 +56,13 @@ export default function WorkspaceLayout({ children, projectTools, navigation, ap
     <div className="sq-mobile-header">
       <button ref={mobileTrigger} className="sq-icon-button" type="button" aria-label="Open navigation"
         aria-controls={sidebarId} aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
-      <span className="sq-wordmark"><i aria-hidden="true" />Squash</span>
+      <span className="sq-wordmark"><i aria-hidden="true" />{workspaceLabel}</span>
     </div>
     {mobileOpen && <div aria-hidden="true" className="sq-mobile-scrim" onClick={closeMobile} />}
     <aside id={sidebarId} aria-label="Workspace explorer" className="sq-explorer"
       onKeyDown={event => { if (event.key === "Escape" && mobileOpen) closeMobile(); }}>
       <header className="sq-explorer-head">
-        <span className="sq-wordmark"><i aria-hidden="true" />Squash</span>
+        <span className="sq-wordmark"><i aria-hidden="true" />{workspaceLabel}</span>
         <button ref={desktopCollapse} className="sq-icon-button sq-desktop-collapse" type="button" title="Collapse navigation"
           aria-label="Collapse navigation" aria-controls={sidebarId} onClick={toggleDesktop}><PanelLeftClose size={17} /></button>
         <button ref={closeTrigger} className="sq-icon-button sq-mobile-close" type="button" aria-label="Close navigation"
@@ -93,7 +93,7 @@ export default function WorkspaceLayout({ children, projectTools, navigation, ap
         }} />
       <span className="sq-sr-only" id={sidebarId + "-size"}>{sidebarWidth} pixels. Use the left and right arrows to resize.</span>
     </aside>
-    <main id="squash-main" className="sq-main" inert={mobileOpen || undefined}>
+    <main id="squash-main" className="sq-main" aria-label={mainLabel} inert={mobileOpen || undefined}>
       {collapsed && <button ref={desktopExpand} className="sq-icon-button sq-desktop-expand" type="button" title="Expand navigation"
         aria-label="Expand navigation" aria-controls={sidebarId} onClick={toggleDesktop}><PanelLeftOpen size={19} /></button>}
       {children}
