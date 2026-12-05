@@ -31,3 +31,6 @@
   .project-card__status { grid-column: 2; }
   .project-card__action { grid-column: 3; grid-row: 2; }
 }
+
+.project-card__status { display: grid; gap: 3px; }
+.project-card__status small { font-size: .72rem; }

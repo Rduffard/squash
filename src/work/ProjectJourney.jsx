@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, Flag, Mountain, Package } from "lucide-react";
 import { isBlocked, types } from "./workModel.js";
 

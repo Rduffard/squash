@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Select } from "./WorkEditor.jsx";
 import "./work.css";
 
-export default function ProjectInvitations({ api, project }) {
+export default function ProjectInvitations({ api, project, projectUrlOrigin }) {
   const root = "/squash/projects/" + project._id + "/invitations";
   const [entries, setEntries] = useState([]);
   const [link, setLink] = useState("");
@@ -28,7 +28,7 @@ export default function ProjectInvitations({ api, project }) {
     try {
       const result = await api(root, { method: "POST", body: fields });
       setEntries(previous => [result.invitation, ...previous]);
-      setLink(new URL("/invite#" + result.token, window.location.origin).href);
+      setLink(new URL("/invite#" + result.token, projectUrlOrigin).href);
       form.reset();
     } catch (failure) {
       setError(failure.message);

@@ -1,6 +1,6 @@
 # Squash
 
-Squash is a project workspace for Engineering and QA. **Dashboard** summarizes your accessible projects. **Projects** lets you find and create projects. Inside a project, **Overview** shows delivery progress and what needs attention, **Backlog** helps prioritize actionable work, and **Work Tree** organizes the shared hierarchy, including releases and milestones. Engineering and QA each offer Board and List views for work and a dedicated queue for defects.
+Squash is a project workspace for Engineering and QA. **Dashboard** summarizes your accessible projects. **Projects** lets you search, create, and manage active and archived projects. The sidebar keeps Dashboard, the project directory, and multiple expanded project folders available throughout the signed-in app. Inside a project, **Overview** shows delivery progress and what needs attention, **Backlog** helps prioritize actionable work, and **Work Tree** organizes the shared hierarchy, including releases and milestones. Engineering and QA each offer Board and List views for work and a dedicated queue for defects.
 
 Bugs follow one lifecycle from triage through Engineering and QA validation. Project owners can manage access and invitations, link a public GitHub repository in Project settings, and publish an explicit selection of tickets as a public demonstration.
 
@@ -11,13 +11,18 @@ React, Vite and React Router use the existing Squash API. The signed-in applicat
 | Link | Destination |
 | --- | --- |
 | `/dashboard` | Global dashboard and the Crossworld sign-in handoff destination |
-| `/dashboard/projects` | Project directory |
-| `/dashboard/work/:projectId` | Project workspace. The `view` query selects a destination and `item` opens a ticket. |
+| `/projects` | Project directory with active and archived lists |
+| `/projects/:slug` | Project overview |
+| `/projects/:slug/backlog` and `/projects/:slug/tree` | Backlog and Work Tree |
+| `/projects/:slug/engineering/board`, `/engineering/list`, `/engineering/bugs` (after the project path) | Engineering work and bugs |
+| `/projects/:slug/qa/board`, `/qa/list`, `/qa/validations` (after the project path) | QA work and bug validations |
+| `/projects/:slug/tickets/:number` | Shareable ticket drawer |
+| `/projects/:slug/settings` | Project settings for owners |
 | `/invite#…` | Invitation acceptance |
 | `/public/demo` | Published demo directory. Opens the workspace directly when one demo is available. |
 | `/public/project/:projectId` | Read-only workspace built from the project's published snapshot. The `view` and `item` parameters open a workspace view and a published ticket. |
 
-Browser sign-in retains the requested local path, query and fragment.
+Browser sign-in retains the requested local path, query and fragment. Project owners can change the slug in settings. Links using the old slug stop working, while tickets and membership stay attached to the project’s internal ID.
 
 The ticket types are Release, Milestone, Objective, Task, Subtask and Bug. Objectives group work, Tasks can contain Tasks and Bugs, and Subtasks require a Task or Bug parent. The package exports the shared Work Management component and authenticated API client for integrations.
 
@@ -42,6 +47,6 @@ Closing a ticket drawer with unsaved changes retains the draft in memory. Choose
 
 **Recover draft** checks current access before opening the editor. Closing a recovered editor leaves it available for another explicit recovery. Saving or posting a recovered draft requires a separate action. Squash checks current permissions and the ticket revision before sending that action. A revision conflict preserves your edits for review and lets you discard them and load the current ticket. The server independently enforces membership, role, ticket revisions and workflow rules when handling writes.
 
-Retention lasts across dashboard navigation within the same signed-in browser tab. Reloading, closing the tab, leaving the dashboard, logging out or switching accounts clears the retained draft. Recovery ends with the browser process and cannot move between tabs or devices. The draft recovery feature writes nothing to browser storage. An explicitly submitted new ticket still uses the existing session-scoped retry record if the result is ambiguous.
+Retention lasts across authenticated workspace navigation within the same browser tab. Reloading, closing the tab, leaving the signed-in application, logging out or switching accounts clears the retained draft. Recovery ends with the browser process and cannot move between tabs or devices. The draft recovery feature writes nothing to browser storage. An explicitly submitted new ticket still uses the existing session-scoped retry record if the result is ambiguous.
 
 Squash detects remote membership changes through its normal foreground refreshes and polls. The server denies new protected requests after revocation. Already-authorized requests may finish during detection, and previously delivered data cannot be recalled from outside the application interface.

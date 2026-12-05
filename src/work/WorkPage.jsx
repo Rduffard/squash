@@ -1,33 +1,58 @@
-import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
-import DashboardNavigation, { AccountControls } from "../pages/Dashboard/DashboardLayout/DashboardNavigation.jsx";
-import WorkManagement from "./WorkManagement.jsx";
+import { Link, useLocation, useNavigate, useOutletContext } from "react-router-dom";
+import { WorkWorkspace } from "./WorkManagement.jsx";
+import { projectDestination, projectPath, rememberFormat, ticketPath, workspaceOrigin } from "./workspaceViews.js";
 
 export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
-  const { projectId } = useParams();
-  const draftState = useOutletContext();
+  const location = useLocation();
   const navigate = useNavigate();
-  const [search, setSearch] = useSearchParams();
+  const draftState = useOutletContext();
+  const destination = projectDestination(location.pathname);
 
-  function changeView(view) {
-    setSearch(previous => {
-      const next = new URLSearchParams(previous);
-      next.set("view", view);
-      next.delete("item");
-      return next;
-    }, { preventScrollReset: true });
+  if (!destination) return <div className="wm wm-empty" role="status">
+    <p>Workspace unavailable</p>
+    <Link to="/projects">Project directory</Link>
+  </div>;
+
+  const { slug, ticketNumber } = destination;
+  const workspace = ticketNumber ? workspaceOrigin(location.state, slug) : location.pathname;
+  const { view, format } = workspace ? projectDestination(workspace) : {};
+  const project = projectCatalog.projects?.find(entry => entry.slug === slug);
+  const historyDepth = ticketNumber && workspace &&
+    Number.isSafeInteger(location.state.depth) ? location.state.depth : 0;
+
+  function changeView(next) {
+    const path = projectPath(slug, next);
+    if (path !== location.pathname) navigate(path, { preventScrollReset: true });
   }
 
-  function changeProject(id) {
-    const next = new URLSearchParams(search);
-    next.delete("item");
-    navigate({ pathname: "/dashboard/work/" + id, search: next.toString() });
-    window.scrollTo(0, 0);
+  function changeFormat(next) {
+    if (next === format) return;
+    rememberFormat(view, next);
+    navigate(projectPath(slug, view, next), { preventScrollReset: true });
   }
 
-  return <WorkManagement api={api} projectCatalog={projectCatalog} initialProjectId={projectId} initialView={search.get("view")}
-    draftState={draftState} linkedItemId={search.get("item") || ""} onProjectsChanged={onProjectsChanged}
-    applicationLinks={onNavigate => <DashboardNavigation project onNavigate={onNavigate} />}
-    accountControls={onNavigate => <AccountControls onNavigate={onNavigate} />}
-    projectsLink={<Link to="/dashboard/projects">Back to Projects</Link>}
-    linkedProject={changeProject} onViewChange={changeView} />;
+  function openTicket(item, section, baseView, baseFormat) {
+    const path = ticketPath(slug, item.number);
+    if (path === location.pathname) return;
+    navigate(path, {
+      state: { workspace: workspace || projectPath(slug, baseView, baseFormat),
+        depth: !ticketNumber || historyDepth ? historyDepth + 1 : 0, section },
+      preventScrollReset: true,
+    });
+  }
+
+  function closeTicket(fallbackView) {
+    if (historyDepth > 0) navigate(-historyDepth);
+    else navigate(workspace || projectPath(slug, fallbackView), { replace: true, preventScrollReset: true });
+  }
+
+  function updateProject(updated) {
+    onProjectsChanged(updated);
+    if (updated.slug !== slug) navigate(projectPath(updated, view, format), { replace: true });
+  }
+
+  return <WorkWorkspace {...{ api, project, projectCatalog, draftState, view, format, ticketNumber }}
+    navigationKey={location.key} ticketSection={location.state?.section} onOpenTicket={openTicket} onCloseTicket={closeTicket}
+    ticketHref={number => ticketPath(slug, number)} setView={changeView} setFormat={changeFormat} onUpdated={updateProject}
+    onDeleted={() => navigate("/projects", { replace: true })} projectsLink={<Link to="/projects">Project directory</Link>} />;
 }

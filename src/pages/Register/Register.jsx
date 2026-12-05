@@ -9,7 +9,7 @@ function Register() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const invite = /^\/invite#[a-f0-9]{64}$/i.test(location.state?.from || "") ? location.state.from : null;
+  const from = location.state?.from || "/dashboard";
 
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState("");
@@ -64,7 +64,7 @@ function Register() {
       // 4) store
       login(me, token, Boolean(loginData.user));
 
-      navigate(invite || "/dashboard", { replace: true });
+      navigate(from, { replace: true });
     } catch (err) {
       setError(err.message || "Register failed");
     } finally {
@@ -131,7 +131,7 @@ function Register() {
         </form>
 
         <p>
-          Already have an account? <Link to="/login" state={invite ? { from: invite } : undefined}>Log in</Link>
+          Already have an account? <Link to="/login" state={location.state}>Log in</Link>
         </p>
       </section>
     </main>

@@ -97,7 +97,7 @@ function WorkHistory({ detail, people, items }) {
   </ol>;
 }
 
-export default function WorkEditor({ selection, model, api, root, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onOpenRelated, onClose, onDismiss = onClose, onChanged }) {
+export default function WorkEditor({ selection, model, api, root, ticketHref, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onOpenRelated, onClose, onDismiss = onClose, onChanged }) {
   const { id } = selection;
   const baseline = useRef({ draft: draftFor(selection), labels: (selection.labels || []).join(", ") });
   const [draft, setDraft] = useState(() => recovered?.draft || draftFor(selection));
@@ -214,7 +214,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
     (detail.type === "bug" ? (detail.status === "in_qa" && implementation) : detail.discipline === "qa" &&
       (model.role === "owner" || detail.assigneeId === model.actorId));
   const canContribute = !projectArchived && !archivedAt && model.role !== "viewer";
-  const ticketLink = id && "/dashboard/work/" + root.split("/")[3] + "?item=" + encodeURIComponent(id);
+  const ticketLink = id && ticketHref(selection.number);
   const graphRevision = model.revision;
   const accessRevision = model.accessRevision;
 
@@ -238,7 +238,7 @@ export default function WorkEditor({ selection, model, api, root, recovered, pro
   }
 
   function relatedLink(item) {
-    return <a href={ticketLink.split("?")[0] + "?item=" + encodeURIComponent(item.id)}
+    return <a href={ticketHref(item.number)}
       target={onOpenRelated ? undefined : "_blank"} rel="noopener"
       onClick={event => {
         if (!onOpenRelated || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

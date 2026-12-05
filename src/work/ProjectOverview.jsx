@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
 import { bugStatuses, disciplines, isBlocked, planningTypes, priorities, statuses, types } from "./workModel.js";

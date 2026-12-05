@@ -135,8 +135,10 @@ function PublishedWorkspace({ project, model }) {
   }
 
   return <WorkspaceLayout mainLabel="Public demonstration work" preferenceScope={preferenceScope} workspaceLabel="Workspace explorer"
-    projectTools={() => <div className="sq-public-context"><LockKeyhole size={13} aria-hidden="true" />Read-only snapshot</div>}
-    navigation={onNavigate => <ProjectExplorer view={view} setView={changeView} onNavigate={onNavigate} preferenceScope={preferenceScope} />}>
+    navigation={onNavigate => <>
+      <div className="sq-public-context"><LockKeyhole size={13} aria-hidden="true" />Read-only snapshot</div>
+      <ProjectExplorer view={view} setView={changeView} onNavigate={onNavigate} preferenceScope={preferenceScope} />
+    </>}>
     <div className="wm sq-public-workspace">
       {overview ? <ProjectOverview {...{ project, model }} edit={select} navigate={changeView} /> : <>
         <header className="wm-page-head">

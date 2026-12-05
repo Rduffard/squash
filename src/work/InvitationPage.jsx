@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import { workApi } from "./api.js";
+import { projectPath } from "./workspaceViews.js";
 import "../styles/entry.css";
 
 export default function InvitationPage({ onAccepted }) {
@@ -19,7 +20,7 @@ export default function InvitationPage({ onAccepted }) {
     try {
       const project = await api("/squash/projects/invitations/accept", { method: "POST", body: { token: invitation } });
       onAccepted?.(project);
-      navigate("/dashboard/work/" + project._id + "?view=overview", { replace: true });
+      navigate(projectPath(project), { replace: true });
     } catch (failure) {
       setError(failure.message);
       setBusy(false);

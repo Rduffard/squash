@@ -1,0 +1,24 @@
+.wm.sq-project-dialog { padding: 0; }
+.sq-project-settings {
+  max-width: 720px;
+  margin-inline: auto;
+  padding: clamp(12px, 3vw, 26px);
+  background: var(--wm-panel);
+  border: 1px solid var(--wm-line);
+  border-radius: 12px;
+}
+.sq-project-settings > header { display: grid; gap: 3px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.sq-project-settings > header p { color: var(--wm-muted); }
+.sq-project-settings > .wm-form { padding-inline: 0; }
+.sq-project-slug { display: grid; gap: 3px; color: var(--wm-muted); overflow-wrap: anywhere; }
+.sq-project-appearance { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.sq-project-appearance-preview {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  background: var(--wm-raised);
+  color: var(--wm-accent);
+}
+.wm .sq-project-appearance input[type=color] { width: 64px; padding: 4px; cursor: pointer; }

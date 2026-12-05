@@ -11,6 +11,7 @@ import Settings from "../../pages/Settings/Settings.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
 import useVisibleRefresh from "../../hooks/useVisibleRefresh.js";
 import InvitationPage from "../../work/InvitationPage.jsx";
+import ProjectDialog from "../../work/ProjectDialog.jsx";
 import PublicProject from "../../work/PublicProject.jsx";
 import WorkPage from "../../work/WorkPage.jsx";
 import { workApi } from "../../work/api.js";
@@ -24,11 +25,12 @@ function App() {
   const { accountId, getToken, isLoading } = useAuth();
   const api = useMemo(() => workApi(API_BASE, getToken), [getToken]);
   const onDashboard = Boolean(useMatch({ path: "/dashboard", end: true }));
-  const onProjects = Boolean(useMatch({ path: "/dashboard/projects", end: true }));
-  const onWorkspace = Boolean(useMatch("/dashboard/work/:projectId"));
+  const onProjects = Boolean(useMatch("/projects/*"));
+  const onSettings = Boolean(useMatch("/settings"));
   const [catalog, setCatalog] = useState(null);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [summary, setSummary] = useState(null);
+  const [creationAccount, setCreationAccount] = useState(null);
   const current = catalog?.accountId === accountId ? catalog : null;
   const projects = current?.projects ?? null;
   const projectsKey = (projects || emptyProjects).filter(project => !project.archivedAt)
@@ -76,18 +78,20 @@ function App() {
   }, [accountId, api, projectsKey]);
 
   const signedIn = Boolean(accountId && !isLoading);
-  useVisibleRefresh(loadProjects, 15000, signedIn && (onDashboard || onProjects || onWorkspace), catalogRevision);
+  useVisibleRefresh(loadProjects, 15000, signedIn && (onDashboard || onProjects || onSettings), catalogRevision);
   useVisibleRefresh(loadSummary, 45000, signedIn && onDashboard && Boolean(projectsKey));
 
   const invalidate = useCallback(() => setCatalogRevision(value => value + 1), []);
   const syncProject = useCallback(project => {
     setCatalog(prior => {
-      if (prior?.accountId !== accountId || !prior.projects) return prior;
+      if (prior?.accountId && prior.accountId !== accountId) return prior;
+      const entries = prior?.projects || emptyProjects;
       return {
-        ...prior,
-        projects: prior.projects.some(entry => entry._id === project._id)
-          ? prior.projects.map(entry => entry._id === project._id ? project : entry)
-          : [...prior.projects, project],
+        accountId,
+        error: prior?.error || "",
+        projects: entries.some(entry => entry._id === project._id)
+          ? entries.map(entry => entry._id === project._id ? project : entry)
+          : [...entries, project],
       };
     });
     invalidate();
@@ -101,6 +105,8 @@ function App() {
   const catalogError = current?.error || "";
   const projectCatalog = { projects, error: catalogError, invalidate, removeProject };
   const dashboardLoading = Boolean((projectsKey && !currentSummary) || (!projects && !catalogError));
+  const openCreate = () => setCreationAccount(accountId);
+  const closeCreate = () => setCreationAccount(null);
 
   return <Routes>
     <Route path="/public/demo" element={<PublicDemo />} />
@@ -110,14 +116,15 @@ function App() {
     <Route path="/register" element={<Register />} />
     <Route path="/invite" element={<InvitationPage onAccepted={syncProject} />} />
     <Route element={<ProtectedRoute />}>
-      <Route path="/dashboard" element={<DashboardLayout key={accountId} />}>
-        <Route index element={<DashboardHome projects={projects || emptyProjects} graphs={currentSummary?.graphs || {}}
+      <Route element={<DashboardLayout key={accountId} projects={projects} onCreateProject={openCreate}>
+        {creationAccount && creationAccount === accountId && <ProjectDialog api={api} onCreated={syncProject} onClose={closeCreate} />}
+      </DashboardLayout>}>
+        <Route path="/dashboard" element={<DashboardHome projects={projects || emptyProjects} graphs={currentSummary?.graphs || {}}
           actorId={accountId} loading={dashboardLoading} refreshing={Boolean(projectsKey && currentSummary && currentSummary.projectsKey !== projectsKey)}
           loadError={[catalogError, projectsKey && currentSummary?.error].filter(Boolean).join(" ")} />} />
-        <Route path="projects" element={<Projects api={api} {...{ projects }} loadError={catalogError} onCreated={syncProject} onRetry={invalidate} />} />
-        <Route path="work/:projectId" element={<WorkPage api={api} projectCatalog={projectCatalog} onProjectsChanged={syncProject} />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/projects" element={<Projects {...{ projects }} loadError={catalogError} onCreateProject={openCreate} onRetry={invalidate} />} />
+        <Route path="/projects/:projectSlug/*" element={<WorkPage api={api} projectCatalog={projectCatalog} onProjectsChanged={syncProject} />} />
+        <Route path="/settings" element={<Settings />} />
       </Route>
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />

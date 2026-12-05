@@ -27,7 +27,7 @@ export function ProjectMembers({ api, root, onChanged }) {
     try {
       await api(root + path, { method, body });
       setMembers(await api(root));
-      onChanged();
+      onChanged?.();
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -62,7 +62,7 @@ export function ProjectMembers({ api, root, onChanged }) {
   </div>;
 }
 
-export function ProjectVisibility({ api, project, onChanged }) {
+export function ProjectVisibility({ api, project, onChanged, projectUrlOrigin }) {
   const [visibility, setVisibility] = useState(project.visibility || "private");
   const [summary, setSummary] = useState(project.publicSummary || "");
   const [confirmed, setConfirmed] = useState(false);
@@ -86,7 +86,7 @@ export function ProjectVisibility({ api, project, onChanged }) {
   return <form className="wm-form wm-form--single" onSubmit={submit}>
     {error && <p className="wm-error" role="alert">{error}</p>}
     <label>Project visibility
-      <Select options={{ private: "Private", public: "Public" }} value={visibility} onChange={event => {
+      <Select aria-label="Project visibility" options={{ private: "Private", public: "Public" }} value={visibility} onChange={event => {
         setVisibility(event.target.value);
         setConfirmed(false);
       }} />
@@ -97,7 +97,7 @@ export function ProjectVisibility({ api, project, onChanged }) {
       <label className="wm-check"><input type="checkbox" checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} />I confirm that the project name and public summary may be published.</label>
     </>}
-    {project.visibility === "public" && <a href={"/public/project/" + project._id}>Open public project page</a>}
+    {project.visibility === "public" && <a href={projectUrlOrigin + "/public/project/" + project._id}>Open public project page</a>}
     <button type="submit" disabled={busy || (visibility === "public" && !confirmed)}>Save visibility</button>
   </form>;
 }
@@ -132,11 +132,11 @@ export function ProjectLifecycle({ api, project, onChanged, onRemoved }) {
     </button>
     {project.archivedAt && <form className="wm-form wm-form--single" onSubmit={event => {
       event.preventDefault();
-      act("DELETE", "", { confirmName });
+      act("DELETE", "", { confirmName, confirmPermanentDeletion: true });
     }}>
-      <p>Permanent deletion is available for empty private projects without work or member history.</p>
+      <p>Permanently deleting this project removes its work, evidence, invitations and member access.</p>
       <label>Type project name to confirm<input value={confirmName} onChange={event => setConfirmName(event.target.value)} /></label>
-      <button type="submit" disabled={busy || confirmName !== project.name}>Permanently delete empty project</button>
+      <button type="submit" disabled={busy || confirmName !== project.name}>Permanently delete project</button>
     </form>}
   </div>;
 }

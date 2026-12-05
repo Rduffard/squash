@@ -1,24 +1,15 @@
 import { useId, useState } from "react";
-import { ArrowRight, CalendarDays, CircleAlert, ClipboardCheck, CodeXml, Folder, History, ListTodo } from "lucide-react";
+import { ArrowRight, CalendarDays, CircleAlert, ClipboardCheck, CodeXml, History, ListTodo } from "lucide-react";
 import { Link } from "react-router-dom";
-import { bugsForQA, bugStatuses, planningTypes, priorities, statuses, types } from "../../../work/workModel.js";
+import ProjectIcon from "../../../work/ProjectIcon.jsx";
+import { bugStatuses, priorities, statuses, types } from "../../../work/workModel.js";
+import { projectPath, ticketPath, ticketWorkspace } from "../../../work/workspaceViews.js";
 import "./DashboardHome.css";
 
-const overview = "?view=overview";
 const pageSize = 5;
 const priorityRank = Object.keys(priorities);
 const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const activityFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-
-function workspace(project) {
-  return "/dashboard/work/" + encodeURIComponent(project._id);
-}
-
-function ticketView(item) {
-  if (planningTypes.has(item.type)) return "tree";
-  if (item.type === "bug") return bugsForQA.has(item.status) ? "qa-bugs" : "bugs";
-  return item.discipline === "qa" ? "qa-work" : "engineering-work";
-}
 
 function statusOf(item) {
   return item.complete && item.type !== "bug" ? "Complete" : (item.type === "bug" ? bugStatuses : statuses)[item.status];
@@ -67,11 +58,10 @@ function DashboardList({ entries, render, empty, label, className = "dashboard__
 
 function WorkspaceCard({ project, graph, pending }) {
   const progress = graph?.progress;
-  const path = workspace(project);
   return <li className="dashboard__workspace-card">
-    <Link className="dashboard__workspace" to={path + overview} aria-label={project.name + " — open workspace"}>
+    <Link className="dashboard__workspace" to={projectPath(project)} aria-label={project.name + " — open workspace"}>
       <span className="dashboard__workspace-header">
-        <span className="dashboard__workspace-icon"><Folder size={18} aria-hidden="true" /></span>
+        <span className="dashboard__workspace-icon"><ProjectIcon project={project} size={18} /></span>
         <span className="dashboard__workspace-action">Open workspace <ArrowRight size={15} aria-hidden="true" /></span>
       </span>
       <span className="dashboard__workspace-name">
@@ -84,10 +74,10 @@ function WorkspaceCard({ project, graph, pending }) {
       </span> : <small>{progress ? "No tracked work" : pending ? "Loading progress…" : "Progress unavailable"}</small>}
     </Link>
     <div className="dashboard__workspace-shortcuts">
-      <Link to={path + "?view=engineering-work"} aria-label={"Engineering workspace for " + project.name}>
+      <Link to={projectPath(project, "engineering-work")} aria-label={"Engineering workspace for " + project.name}>
         <CodeXml size={15} aria-hidden="true" />Engineering work
       </Link>
-      <Link to={path + "?view=qa-work"} aria-label={"QA workspace for " + project.name}>
+      <Link to={projectPath(project, "qa-work")} aria-label={"QA workspace for " + project.name}>
         <ClipboardCheck size={15} aria-hidden="true" />QA work
       </Link>
     </div>
@@ -96,7 +86,8 @@ function WorkspaceCard({ project, graph, pending }) {
 
 function WorkRow({ entry: { item, project }, badge, tone, time }) {
   return <li>
-    <Link className="dashboard__work-row" to={workspace(project) + "?view=" + ticketView(item) + "&item=" + encodeURIComponent(item.id)}>
+    <Link className="dashboard__work-row" to={ticketPath(project, item.number)}
+      state={{ workspace: projectPath(project, ticketWorkspace(item)) }}>
       <div>
         <div className="dashboard__work-title"><span>#{item.number}</span><strong>{item.title}</strong></div>
         <small>{project.name} · {types[item.type]}</small>
@@ -142,12 +133,12 @@ export default function DashboardHome({ projects = [], graphs = {}, actorId, loa
     {loading && !projects.length ? <p className="dashboard__blank" role="status">Loading your projects…</p> :
       !projects.length && !loadError ? <section className="dashboard__panel dashboard__empty">
         <h2>No projects yet</h2>
-        <Link className="dashboard__action" to="/dashboard/projects">Open project directory <ArrowRight size={15} aria-hidden="true" /></Link>
+        <Link className="dashboard__action" to="/projects">Open project directory <ArrowRight size={15} aria-hidden="true" /></Link>
       </section> : <>
         <section className="dashboard__workspaces" aria-labelledby={workspacesHeading}>
           <header className="dashboard__section-header">
             <h2 id={workspacesHeading}>Project workspaces</h2>
-            <Link className="dashboard__action" to="/dashboard/projects">Project directory <ArrowRight size={15} aria-hidden="true" /></Link>
+            <Link className="dashboard__action" to="/projects">Project directory <ArrowRight size={15} aria-hidden="true" /></Link>
           </header>
           <DashboardList label="active projects" entries={active} empty="No active projects." className="dashboard__workspace-grid"
             render={project => <WorkspaceCard key={project._id} project={project} graph={graphs[project._id]} pending={loading || refreshing} />} />

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-export default function ProjectDemo({ api, project, items, onChanged }) {
+export default function ProjectDemo({ api, project, items, onChanged, projectUrlOrigin }) {
   const [selection, setSelection] = useState(() => new Set(project.demoItemIds || []));
   const [confirmed, setConfirmed] = useState(false);
   const [notice, setNotice] = useState("");
@@ -46,6 +46,6 @@ export default function ProjectDemo({ api, project, items, onChanged }) {
     <label className="wm-check"><input type="checkbox" checked={confirmed}
       onChange={event => setConfirmed(event.target.checked)} />I confirm the selected item information can be public.</label>
     <button type="submit" disabled={!confirmed || busy}>{selection.size ? "Publish demonstration" : "Unpublish demonstration"}</button>
-    {project.demoItemIds?.length > 0 && <a href={"/public/project/" + project._id}>View public demonstration</a>}
+    {project.demoItemIds?.length > 0 && <a href={projectUrlOrigin + "/public/project/" + project._id}>View public demonstration</a>}
   </form>;
 }

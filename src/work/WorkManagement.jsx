@@ -3,9 +3,9 @@ import WorkEditor, { Select } from "./WorkEditor.jsx";
 import { accessDenied, bugsForQA, canEditTicket, canRecoverDraft, disciplines, isBacklogItem, isBlocked, isReadyToStart, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
-import ProjectExplorer from "./ProjectExplorer.jsx";
+import { PortfolioExplorer } from "./ProjectExplorer.jsx";
 import ProjectDialog from "./ProjectDialog.jsx";
-import { labels, workspaceView } from "./workspaceViews.js";
+import { labels, preferredFormat, ticketPath, ticketWorkspace, workspaceView } from "./workspaceViews.js";
 import { TicketList } from "./WorkTickets.jsx";
 import Kanban from "./Kanban.jsx";
 import ProjectOverview from "./ProjectOverview.jsx";
@@ -17,8 +17,10 @@ import "./work.css";
 
 const actionableTypes = Object.fromEntries(Object.entries(types).filter(([type]) => !planningTypes.has(type)));
 const defectType = { bug: types.bug };
+const squashOrigin = "https://squash.crossworldcreative.com";
 
-function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCreated, snapshot, keepDraft, onUnavailable, linkedItemId, projectSettings, closeSettings }) {
+function ProjectWorkspace({ api, project, view: workspaceView, setView, format: workspaceFormat, setFormat, onUpdated, onDeleted, snapshot, keepDraft, onUnavailable,
+  ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, navigationKey, projectUrlOrigin }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
   const checkpoint = useCallback((value, ticketId) => keepDraft(projectId, value, ticketId), [keepDraft, projectId]);
@@ -35,26 +37,34 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
   const [itemType, setItemType] = useState("");
   const [discipline, setDiscipline] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [manualSelection, setManualSelection] = useState(null);
+  const [newSelection, setNewSelection] = useState(null);
   const [lastSelectedId, setLastSelectedId] = useState(null);
-  const [handledLink, setHandledLink] = useState("");
-  const linked = linkedItemId && model?.items.find(item => item.id === linkedItemId);
-  if (model && (linkedItemId || "") !== handledLink) {
-    setHandledLink(linkedItemId || "");
-    if (linked && !snapshot) {
-      setLastSelectedId(linked.id);
-      setManualSelection({ ...linked, editable: !project.archivedAt && !linked.archivedAt && canEditTicket(model, linked) });
-    }
+  const [recovery, setRecovery] = useState(null);
+  const [editorRoute, setEditorRoute] = useState(null);
+  const linked = ticketNumber && model?.items.find(item => String(item.number) === ticketNumber);
+  const view = workspaceView || ticketWorkspace(linked);
+  const format = workspaceFormat || preferredFormat(view);
+  const route = navigationKey + ":" + (linked?.id || "");
+  const recoveredTicket = linked && recovery?.snapshot.id === linked.id && (!recovery.key || recovery.key === navigationKey);
+  if (editorRoute?.key !== route) {
+    setEditorRoute({ key: route, editable: !snapshot || Boolean(recoveredTicket) });
+    if (newSelection && newSelection.key !== navigationKey) setNewSelection(null);
+    if (recovery?.key && recovery.key !== navigationKey) setRecovery(null);
+    else if (recoveredTicket && !recovery.key) setRecovery({ ...recovery, key: navigationKey });
+    if (linked) setLastSelectedId(linked.id);
   }
-  const selection = manualSelection;
-  const setSelection = setManualSelection;
+  const canEditLinked = linked && !project.archivedAt && !linked.archivedAt && canEditTicket(model, linked);
+  const waitingForDraft = linked && snapshot?.id === linked.id &&
+    (!editorRoute?.editable || !canEditLinked) && !recoveredTicket;
+  const selection = newSelection?.item || (linked && !waitingForDraft && {
+    ...linked, section: ticketSection, editable: Boolean(editorRoute?.editable && canEditLinked),
+  });
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [recovering, setRecovering] = useState(false);
   const recoveryRequest = useRef(null);
-  useLayoutEffect(() => () => recoveryRequest.current?.abort(), [api, root]);
+  useLayoutEffect(() => () => recoveryRequest.current?.abort(), [api, root, navigationKey]);
   const [recoveryError, setRecoveryError] = useState("");
-  const [recovered, setRecovered] = useState(null);
   const refreshData = useCallback(() => setRefresh(value => value + 1), []);
 
   const loadWork = useCallback(async signal => {
@@ -62,14 +72,10 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
       const data = await api(root, { signal });
       if (signal.aborted) return;
       setModel(data);
-      if (data.role) setManualSelection(previous => {
-        if (!previous?.editable) return previous;
-        if (previous.id) {
-          const current = data.items.find(item => item.id === previous.id);
-          return current && canEditTicket(data, current) ? previous : null;
-        }
+      if (data.role) setNewSelection(previous => {
+        if (!previous?.item.editable) return previous;
         return ["owner", "worker"].includes(data.role) ||
-          data.role === "qa" && (previous.discipline === "qa" || previous.type === "bug") ? previous : null;
+          data.role === "qa" && (previous.item.discipline === "qa" || previous.item.type === "bug") ? previous : null;
       });
       setError("");
     } catch (failure) {
@@ -155,9 +161,11 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
         setRecoveryError("The original item is unavailable.");
         return;
       }
-      setRecovered(snapshot);
-      if (item.id) setLastSelectedId(item.id);
-      setSelection({ ...item, editable: true });
+      setRecovery({ snapshot, key: item.id && linked?.id !== item.id ? null : navigationKey });
+      if (item.id) {
+        if (linked?.id === item.id) setEditorRoute({ key: route, editable: true });
+        else onOpenTicket(item, snapshot.section, view, format);
+      } else setNewSelection({ key: navigationKey, item: { ...item, editable: true } });
     } catch (failure) {
       if (controller.signal.aborted) return;
       if (accessDenied(failure)) onUnavailable(projectId);
@@ -167,11 +175,15 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     }
   }
   function open(item, section) {
-    if (item.id) setLastSelectedId(item.id);
-    setRecovered(null);
-    const editable = !snapshot && !project.archivedAt && !item.archivedAt &&
-      (item.id ? canEditTicket(model, item) : canCreate);
-    setSelection({ ...item, editable, section });
+    setRecovery(null);
+    if (item.id) onOpenTicket(item, section, view, format);
+    else setNewSelection({ key: navigationKey, item: { ...item, section, editable: !snapshot && canCreate } });
+  }
+
+  function dismissEditor() {
+    setRecovery(null);
+    if (newSelection) setNewSelection(null);
+    else onCloseTicket(view);
   }
 
   const create = canCreate && !offer && (model.role !== "qa" || qa || view === "bugs") ? defaults => {
@@ -181,6 +193,10 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
     open({ discipline: qa ? "qa" : "engineering", ...defaults,
       type, creationTypes, ...(type === "bug" && { status: "backlog" }) });
   } : null;
+
+  if (view === "settings") return model.canAddMembers
+    ? <ProjectDialog inline {...{ api, project, onUpdated, projectUrlOrigin }} work={model.items} onChanged={refreshData} onRemoved={onDeleted} />
+    : <p className="wm-empty" role="status">Project settings are unavailable for your role.</p>;
 
   const overview = view === "overview";
   const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, showArchived].filter(Boolean).length;
@@ -248,7 +264,7 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
         {filtered && <button className="wm-clear" type="button" onClick={resetFilters}>Clear filters</button>}
       </div>
     </div>}
-    {linkedItemId && !linked && <p role="status">Work item unavailable.</p>}
+    {ticketNumber && !linked && <p role="status">Work item unavailable. <button type="button" onClick={() => onCloseTicket(view)}>Close ticket</button></p>}
     {error && <p className="wm-error" role="alert">{error}</p>}
     {Object.entries(mutationErrors).map(([key, failure]) =>
       <p key={key} className="wm-error" role="alert">{failure.title}: {failure.message} <button type="button"
@@ -263,31 +279,25 @@ function ProjectWorkspace({ api, project, view, setView, format, setFormat, onCr
       <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered }} all={model.items} edit={open}
         canCreatePlanning={model.role === "owner"}
         canEdit={item => !snapshot && !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} />}
-    {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, recovered }}
+    {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, ticketHref }}
+      recovered={recovery && (recovery.snapshot.id || "") === (selection.id || "") ? recovery.snapshot : null}
       onOpenRelated={open} onReportBug={selection.id && selection.discipline === "qa" && selection.type !== "bug" && !selection.archivedAt &&
         ["owner", "qa"].includes(model.role) && !project.archivedAt
         ? () => open({ type: "bug", creationTypes: defectType, testingTaskId: selection.id }) : undefined} projectArchived={Boolean(project.archivedAt)}
       onDraft={selection.editable ? checkpoint : undefined}
       onUnavailable={closeUnavailable} onChanged={refreshData}
-      onRecoveryDenied={fresh => { setModel(fresh); setRecovered(null); setSelection(null); }}
-      onDismiss={() => { setRecovered(null); setSelection(null); }} onClose={() => {
+      onRecoveryDenied={fresh => { setModel(fresh); dismissEditor(); }}
+      onDismiss={dismissEditor} onClose={() => {
         if (selection.editable) checkpoint(null, selection.id || "new");
-        setRecovered(null);
-        setSelection(null);
+        dismissEditor();
       }} />}
-    {projectSettings && model.canAddMembers && <ProjectDialog {...{ api, project, root, onCreated }} work={model.items} onChanged={refreshData} onRemoved={closeUnavailable}
-      onClose={closeSettings} />}
   </>;
 }
 
-export default function WorkManagement({ api, initialProjectId = "", linkedItemId, linkedProject, projectsLink, onProjectsChanged, onSignOut, initialView, onViewChange, applicationLinks, accountControls, draftState, projectCatalog }) {
-  const [localProjects, setLocalProjects] = useState(null);
-  const projects = projectCatalog ? projectCatalog.projects : localProjects;
-  const removeProject = projectCatalog?.removeProject;
-  const localDraftState = useState({});
-  const [drafts, setDrafts] = draftState || localDraftState;
-  const [request, setRequest] = useState(0);
-  const [settingsId, setSettingsId] = useState("");
+export function WorkWorkspace({ api, project, projectCatalog, draftState, view, format, setView, setFormat, ticketNumber, ticketSection,
+  ticketHref, onOpenTicket, onCloseTicket, navigationKey, onUpdated, onDeleted, projectsLink, onCreateProject, projectUrlOrigin }) {
+  const { projects, error, invalidate, removeProject } = projectCatalog;
+  const [drafts, setDrafts] = draftState;
   const keepDraft = useCallback((id, value, ticketId) => {
     setDrafts(previous => {
       if (value) {
@@ -300,95 +310,100 @@ export default function WorkManagement({ api, initialProjectId = "", linkedItemI
       return next;
     });
   }, [setDrafts]);
-  const onUnavailable = useCallback(id => {
-    setSettingsId("");
-    if (removeProject) removeProject(id);
-    else {
-      setLocalProjects(previous => previous && previous.filter(project => project._id !== id));
-      setRequest(value => value + 1);
-    }
-  }, [removeProject]);
+  const hasUnavailableDraft = projects && Object.keys(drafts).some(id => !projects.some(item => item._id === id));
+
+  return <section className="wm wm--workspace" aria-label="Project work">
+    {error && <p className="wm-error" role="alert">{error} <button type="button" onClick={invalidate}>Retry</button></p>}
+    {hasUnavailableDraft && <p className="wm-empty" role="status">Access changed. Unsaved work is retained in this tab.</p>}
+    {!projects && !error && <p className="wm-empty" role="status">Loading projects…</p>}
+    {projects && !project && (onCreateProject && !projects.length
+      ? <div className="wm-empty"><h1>No projects yet</h1>
+        <p>Create a project to start organizing your work.</p>
+        <button type="button" className="wm-primary" onClick={onCreateProject}>Create project</button>
+      </div>
+      : <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>)}
+    {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")}
+      {...{ api, project, onUpdated, keepDraft, view, setView, format, setFormat, navigationKey,
+        ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin }}
+      snapshot={drafts[project._id]} onUnavailable={removeProject} onDeleted={() => {
+        removeProject(project._id);
+        onDeleted?.();
+      }} />}
+  </section>;
+}
+
+export default function WorkManagement({ api, initialProjectId = "", onProjectsChanged, onSignOut, initialView }) {
+  const [projects, setProjects] = useState(null);
+  const [error, setError] = useState("");
+  const [request, setRequest] = useState(0);
+  const [addingProject, setAddingProject] = useState(false);
+  const draftState = useState({});
   const [selectedId, setProjectId] = useState(initialProjectId);
-  const projectId = linkedProject ? initialProjectId : selectedId;
-  const [localView, setLocalView] = useState(() => workspaceView(initialView));
+  const [view, setView] = useState(() => workspaceView(initialView));
   const [engineeringFormat, setEngineeringFormat] = useWorkspacePreference("engineering-format", "board");
   const [qaFormat, setQAFormat] = useWorkspacePreference("qa-format", "board");
-  const view = onViewChange ? workspaceView(initialView) : localView;
   const qaWorkspace = view === "qa-work";
   const preferredFormat = qaWorkspace ? qaFormat : engineeringFormat;
   const format = preferredFormat === "list" ? "list" : "board";
-  function setView(next) {
-    if (onViewChange) onViewChange(next);
-    else setLocalView(next);
-  }
+  const [ticket, setTicket] = useState(null);
+
   function setFormat(next) {
     if (qaWorkspace) setQAFormat(next);
     else setEngineeringFormat(next);
   }
 
-  const [localError, setLocalError] = useState("");
-  const error = projectCatalog ? projectCatalog.error : localError;
-  const [addingProject, setAddingProject] = useState(false);
+  const invalidate = useCallback(() => setRequest(value => value + 1), []);
+  const removeProject = useCallback(id => {
+    setProjects(previous => previous?.filter(project => project._id !== id));
+    invalidate();
+  }, [invalidate]);
   const loadProjects = useCallback(async signal => {
     try {
       const data = await api("/squash/projects", { signal });
       if (signal.aborted) return;
-      setLocalProjects(data);
-      setLocalError("");
+      setProjects(data);
+      setError("");
     } catch (failure) {
-      if (!signal.aborted) setLocalError(failure.message);
+      if (!signal.aborted) setError(failure.message);
     }
   }, [api]);
-  useVisibleRefresh(loadProjects, 15000, !projectCatalog, request);
+  useVisibleRefresh(loadProjects, 15000, true, request);
 
-  const hasUnavailableDraft = projects && Object.keys(drafts).some(id => !projects.some(item => item._id === id));
-  const project = projectId ? projects?.find(item => item._id === projectId) : projects?.[0];
-  function onCreated(created) {
-    setProjectId(created._id);
-    if (!projectCatalog) setLocalProjects(previous => previous.some(item => item._id === created._id)
-      ? previous.map(item => item._id === created._id ? created : item)
-      : [...previous, created]);
-    if (project?._id !== created._id) linkedProject?.(created._id);
-    onProjectsChanged?.(created);
-    if (!projectCatalog) setRequest(value => value + 1);
+  const project = selectedId ? projects?.find(item => item._id === selectedId) : projects?.find(item => !item.archivedAt);
+  function updateProject(updated) {
+    setProjects(previous => previous?.some(item => item._id === updated._id)
+      ? previous.map(item => item._id === updated._id ? updated : item)
+      : [...(previous || []), updated]);
+    onProjectsChanged?.(updated);
+    invalidate();
   }
 
-  return <WorkspaceLayout
-    applicationLinks={applicationLinks}
-    accountControls={accountControls || (onSignOut && (() => <div className="sq-account">
-      <button className="sq-nav-link" type="button" onClick={onSignOut}>Disconnect Squash</button>
-    </div>))}
-    projectTools={closeNavigation => <div className="sq-project-tools">
-      {projects?.length > 0 && <label>
-        <span>Current project</span>
-        <Select aria-label="Project" placeholder={project ? undefined : "Select a project"}
-          options={Object.fromEntries(projects.map(item => [item._id, item.name + (item.role !== "owner" ? " (shared)" : "") + (item.archivedAt ? " (archived)" : "")]))}
-          value={project?._id || ""} onChange={event => {
-            if (!event.target.value) return;
-            setProjectId(event.target.value);
-            setSettingsId("");
-            linkedProject?.(event.target.value);
-            closeNavigation();
-          }} />
-      </label>}
-      {!projectCatalog && <button type="button" className="sq-icon-button sq-project-add" title="New project" aria-label="+ Project"
-        disabled={!projects} onClick={() => { setAddingProject(true); closeNavigation(); }}><Plus size={16} aria-hidden="true" /></button>}
-    </div>}
-    navigation={closeNavigation => project && <ProjectExplorer {...{ view, setView }}
-      canManage={!project.role || project.role === "owner"} openSettings={() => setSettingsId(project._id)} onNavigate={closeNavigation} />}>
-    <section className="wm wm--workspace" aria-label="Project work">
-      {error && <p className="wm-error" role="alert">{error} <button type="button" onClick={() => projectCatalog ? projectCatalog.invalidate() : setRequest(value => value + 1)}>Retry</button></p>}
-      {hasUnavailableDraft && <p className="wm-empty" role="status">Access changed. Unsaved work is retained in this tab.</p>}
-      {!projects && !error && <p className="wm-empty" role="status">Loading projects…</p>}
-      {projects && !project && (projectId
-        ? <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>
-        : <div className="wm-empty"><h1>No projects yet</h1>
-          <p>Create a project to start organizing your work.</p>
-          <button type="button" className="wm-primary" onClick={() => setAddingProject(true)}>Create project</button>
-        </div>)}
-      {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")} {...{ api, project, onCreated, keepDraft, onUnavailable, linkedItemId, view, setView, format, setFormat }}
-        projectSettings={settingsId === project._id} closeSettings={() => setSettingsId("")} snapshot={drafts[project._id]} />}
-      {addingProject && <ProjectDialog {...{ api, onCreated }} onClose={() => setAddingProject(false)} />}
-    </section>
+  function chooseProject(entry, next) {
+    setProjectId(entry._id);
+    setView(next);
+    setTicket(null);
+  }
+
+  return <WorkspaceLayout accountControls={onSignOut && (() =>
+    <button className="sq-nav-link" type="button" onClick={onSignOut}>Disconnect Squash</button>)}
+    navigation={closeNavigation => <nav aria-label="Project navigation">
+      <button type="button" className="sq-nav-link" onClick={() => { setAddingProject(true); closeNavigation(); }}>
+        <Plus size={16} aria-hidden="true" />Create project
+      </button>
+      <PortfolioExplorer {...{ projects, view }} activeProjectId={project?._id}
+        onNavigate={(entry, next) => { chooseProject(entry, next); closeNavigation(); }} />
+      <a className="sq-nav-link" href={squashOrigin + "/projects"}>Project directory</a>
+    </nav>}>
+    <WorkWorkspace {...{ api, project, draftState, view, format, setView, setFormat }} projectUrlOrigin={squashOrigin}
+      projectCatalog={{ projects, error, invalidate, removeProject }} navigationKey={view + ":" + (ticket?.number || "")}
+      ticketNumber={ticket && String(ticket.number)} ticketSection={ticket?.section}
+      ticketHref={number => squashOrigin + ticketPath(project, number)}
+      onOpenTicket={(item, section) => setTicket({ number: item.number, section })}
+      onCloseTicket={() => setTicket(null)} onUpdated={updateProject} onDeleted={() => setProjectId("")}
+      onCreateProject={() => setAddingProject(true)} />
+    {addingProject && <ProjectDialog api={api} projectUrlOrigin={squashOrigin} onCreated={created => {
+      updateProject(created);
+      chooseProject(created, "overview");
+    }} onClose={() => setAddingProject(false)} />}
   </WorkspaceLayout>;
 }

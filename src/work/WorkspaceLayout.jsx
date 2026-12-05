@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 import "./workspaceLayout.css";
@@ -10,7 +10,7 @@ function clampWidth(width) {
   return Math.max(widthLimits.min, Math.min(widthLimits.max, width));
 }
 
-export default function WorkspaceLayout({ children, projectTools, navigation, applicationLinks, accountControls, mainLabel, preferenceScope, workspaceLabel = "Squash" }) {
+export default function WorkspaceLayout({ children, navigation, accountControls, mainLabel, preferenceScope, workspaceLabel = "Squash" }) {
   const [width, setWidth] = useWorkspacePreference("width", 234, preferenceScope);
   const [collapsed, setCollapsed] = useWorkspacePreference("collapsed", false, preferenceScope);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -29,12 +29,12 @@ export default function WorkspaceLayout({ children, projectTools, navigation, ap
 
   function toggleDesktop() {
     setCollapsed(!collapsed);
-    requestAnimationFrame(() => (collapsed ? desktopCollapse : desktopExpand).current?.focus());
+    requestAnimationFrame(() => (collapsed ? desktopCollapse : desktopExpand).current?.focus({ preventScroll: true }));
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!mobileOpen) {
-      if (wasMobileOpen.current) mobileTrigger.current?.focus();
+      if (wasMobileOpen.current) mobileTrigger.current?.focus({ preventScroll: true });
       wasMobileOpen.current = false;
       return;
     }
@@ -44,23 +44,46 @@ export default function WorkspaceLayout({ children, projectTools, navigation, ap
       if (!event.matches) setMobileOpen(false);
     }
     media.addEventListener("change", closeOnDesktop);
-    closeTrigger.current?.focus();
+    closeTrigger.current?.focus({ preventScroll: true });
     return () => media.removeEventListener("change", closeOnDesktop);
   }, [mobileOpen]);
+
+  function handleExplorerKeys(event) {
+    if (!mobileOpen) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMobile();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const controls = [...event.currentTarget.querySelectorAll("a[href], button:not([disabled])")]
+      .filter(control => control.getClientRects().length);
+    const first = controls[0];
+    const last = controls.at(-1);
+    const boundary = event.shiftKey ? first : last;
+    if (event.target === boundary) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
+
+  function closeAfterNavigation() {
+    if (mobileOpen) closeMobile();
+  }
 
   const sidebarWidth = clampWidth(Number(width) || 234);
 
   return <div className="sq-layout" data-collapsed={collapsed} data-mobile-open={mobileOpen}
     data-resizing={dragging} style={{ "--sq-sidebar-width": sidebarWidth + "px" }}>
-    <a className="sq-skip" href="#squash-main">Skip to content</a>
-    <div className="sq-mobile-header">
+    <a className="sq-skip" href="#squash-main" inert={mobileOpen || undefined}>Skip to content</a>
+    <div className="sq-mobile-header" inert={mobileOpen || undefined}>
       <button ref={mobileTrigger} className="sq-icon-button" type="button" aria-label="Open navigation"
         aria-controls={sidebarId} aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
       <span className="sq-wordmark"><i aria-hidden="true" />{workspaceLabel}</span>
     </div>
     {mobileOpen && <div aria-hidden="true" className="sq-mobile-scrim" onClick={closeMobile} />}
     <aside id={sidebarId} aria-label="Workspace explorer" className="sq-explorer"
-      onKeyDown={event => { if (event.key === "Escape" && mobileOpen) closeMobile(); }}>
+      role={mobileOpen ? "dialog" : undefined} aria-modal={mobileOpen || undefined} onKeyDown={handleExplorerKeys}>
       <header className="sq-explorer-head">
         <span className="sq-wordmark"><i aria-hidden="true" />{workspaceLabel}</span>
         <button ref={desktopCollapse} className="sq-icon-button sq-desktop-collapse" type="button" title="Collapse navigation"
@@ -69,11 +92,9 @@ export default function WorkspaceLayout({ children, projectTools, navigation, ap
           onClick={closeMobile}><X size={20} /></button>
       </header>
       <div className="sq-explorer-body">
-        {applicationLinks?.(() => { if (mobileOpen) closeMobile(); })}
-        {projectTools?.(() => { if (mobileOpen) closeMobile(); })}
-        {navigation?.(() => { if (mobileOpen) closeMobile(); })}
-        {accountControls?.(() => { if (mobileOpen) closeMobile(); })}
+        {navigation?.(closeAfterNavigation)}
       </div>
+      {accountControls?.(closeAfterNavigation)}
       <button type="button" className="sq-resize" aria-label="Resize sidebar" aria-describedby={sidebarId + "-size"}
         onPointerDown={event => {
           if (event.button !== 0) return;
