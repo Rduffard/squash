@@ -13,7 +13,7 @@ const activeStatuses = new Set(["in_progress", "review"]);
 const resolvedDefectStatuses = new Set(["done", "rejected"]);
 
 function isOutstanding(item) {
-  return !item.complete && !(item.type === "bug" && resolvedDefectStatuses.has(item.status));
+  return !item.complete && (item.type !== "bug" || !resolvedDefectStatuses.has(item.status) || isBlocked(item));
 }
 
 function compareDates(a, b) {
@@ -42,7 +42,7 @@ function summarize(model) {
   const scope = new Map(targets.map(item => [item.id, []]));
   const outstanding = active.filter(isOutstanding);
   const blocked = outstanding.filter(isBlocked).sort(comparePriority);
-  const defects = outstanding.filter(item => item.type === "bug").sort(comparePriority);
+  const defects = outstanding.filter(item => item.type === "bug" && !resolvedDefectStatuses.has(item.status)).sort(comparePriority);
   const assignments = outstanding.filter(item => !planningTypes.has(item.type)).sort(comparePriority);
   const deadlines = outstanding.filter(item => item.dueDate).sort(compareDates);
 
