@@ -1358,7 +1358,7 @@ try {
   await permanentDelete.click();
   await page.waitForURL(origin + "/dashboard");
   await appNav.getByRole("group", { name: storedProject.name, exact: true }).waitFor({ state: "hidden" });
-  await appNav.getByRole("group", { name: project.name, exact: true }).waitFor();
+  await compareProject.waitFor();
   assert.equal((await page.request.get(disposableUrl, { headers: auth })).status(), 404);
   assert.equal((await page.request.get(root, { headers: auth })).status(), 200);
   console.log("Project creation, slug availability, edits, multi-project explorer and lifecycle passed");
