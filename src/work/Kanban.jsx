@@ -12,7 +12,9 @@ export default function Kanban({ visible, items, people, edit, change, create, c
   const board = useRef(null);
   const autoScroll = useRef(null);
   const frame = useRef(0);
-  const lanes = qa ? (publicPreview ? qaHandoffLanes : { ...statuses, ...qaHandoffLanes }) : statuses;
+  const handoffsOnly = qa && publicPreview && !Array.from(items.values()).some(item =>
+    item.type !== "bug" && item.discipline === "qa");
+  const lanes = qa ? (handoffsOnly ? qaHandoffLanes : { ...statuses, ...qaHandoffLanes }) : statuses;
   const rank = Object.keys(priorities);
 
   useLayoutEffect(() => {
@@ -84,7 +86,8 @@ export default function Kanban({ visible, items, people, edit, change, create, c
       <Select options={lanes} placeholder="All columns" value={mobileLane}
         onChange={event => setMobileLane(event.target.value)} />
     </label>
-    <div className={qa ? "wm-board wm-board--qa" : "wm-board"} ref={board} role="region" tabIndex={0} aria-label="Kanban board">
+    <div className={qa ? "wm-board wm-board--qa" : "wm-board"} ref={board} role="region" tabIndex={0}
+      data-handoffs-only={handoffsOnly || undefined} aria-label="Kanban board">
       {Object.entries(lanes).map(([status, name]) => {
         const lane = visible.filter(item => (item.complete ? "done" : item.status) === status)
           .sort((a, b) => rank.indexOf(b.priority) - rank.indexOf(a.priority) || a.number - b.number);

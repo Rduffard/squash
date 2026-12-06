@@ -96,7 +96,7 @@
 .sq-public-project .wm-overview-disciplines .wm-plan-link { font-size: .86rem; }
 .wm .sq-public-qa-note { color: var(--wm-muted); margin-top: 7px; }
 .sq-public-project .wm-ticket-card .wm-card-top { padding-inline-end: 0; }
-.sq-public-project .wm-board--qa { --wm-lanes: 2; }
+.sq-public-project .wm-board--qa[data-handoffs-only] { --wm-lanes: 2; }
 .sq-public-project .wm-board--qa .wm-lane[data-status=in_qa] { --lane-color: #ff914f; }
 
 .sq-public-project-state {
