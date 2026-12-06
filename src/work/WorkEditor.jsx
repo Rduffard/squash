@@ -396,6 +396,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
 
   const showsForm = section === "details" && !pending && !readOnly;
   const displayed = current || selection;
+  const scheduledRelease = model.supportsReleasePlanning && draft.type === "release" && draft.releaseMode === "scheduled";
   const outcome = displayed.type === "bug" ? bugStatuses : statuses;
   const parent = model.items.find(item => item.id === displayed.parentId);
   const prerequisites = (displayed.prerequisiteIds || []).map(key => others.find(item => item.id === key)).filter(Boolean);
@@ -521,15 +522,17 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
               <option value="completion">On scope completion</option>
               <option value="scheduled">Scheduled</option>
             </select></label>
+            {scheduledRelease && <label>Due date<input type="date" min={draft.startDate || undefined}
+              required={Boolean(draft.releaseVersion)} readOnly={Boolean(displayed.releaseDelivery)}
+              value={draft.dueDate || ""} onChange={event => field("dueDate", event.target.value || null)} /></label>}
           </div>
         </DetailsGroup>}
         <DetailsGroup title="Scheduling and labels" open={Boolean(recovered?.labels) || undefined}>
           <label>Start date<input type="date" value={draft.startDate || ""} readOnly={Boolean(displayed.releaseDelivery)}
             onChange={event => field("startDate", event.target.value || null)} /></label>
-          <label>Due date<input type="date" min={draft.startDate || undefined}
-            required={Boolean(draft.releaseVersion && draft.releaseMode === "scheduled")}
+          {!scheduledRelease && <label>Due date<input type="date" min={draft.startDate || undefined}
             value={draft.dueDate || ""} readOnly={Boolean(displayed.releaseDelivery)}
-            onChange={event => field("dueDate", event.target.value || null)} /></label>
+            onChange={event => field("dueDate", event.target.value || null)} /></label>}
           <label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
             onChange={event => field("estimate", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>
           <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
