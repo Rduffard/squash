@@ -11,6 +11,8 @@ function dateValue(date) {
   return new Date(date + "T00:00:00Z");
 }
 
+const targetComplete = item => item.releaseVersion ? Boolean(item.releaseDelivery) : item.complete;
+
 function trailGroups(targets) {
   const dated = new Map();
   const unscheduled = [];
@@ -26,7 +28,7 @@ function trailGroups(targets) {
 }
 
 function targetTone(item, details, today) {
-  if (item.complete) return "done";
+  if (targetComplete(item)) return "done";
   if (isBlocked(item) || details.get(item.id).blocked.length) return "blocked";
   if (item.dueDate && item.dueDate < today) return "overdue";
   return "planned";
@@ -117,7 +119,7 @@ function DatedStop({ stop, selected, select, currentIds, latest, targetDetails, 
   const { x, y, date, items, allDone } = stop;
   const current = items.some(item => currentIds.has(item.id));
   const pressed = items.some(item => item.id === selected?.id);
-  const target = items.find(item => currentIds.has(item.id)) || items.find(item => !item.complete) || items[0];
+  const target = items.find(item => currentIds.has(item.id)) || items.find(item => !targetComplete(item)) || items[0];
   const tone = allDone ? "done" : items.map(item => targetTone(item, targetDetails, today))
     .find(value => value === "blocked" || value === "overdue") || "planned";
   const MainIcon = target.type === "milestone" ? Flag : Package;
@@ -148,11 +150,11 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
   const stops = groups.slice(pageOffset, pageOffset + pageSize);
   const points = stops.map((stop, index) => ({
     ...stop, x: stops.length === 1 ? 500 : 112 + index * 776 / (stops.length - 1),
-    y: stops.length === 1 ? 134 : trailHeights[index], allDone: stop.items.every(item => item.complete),
+    y: stops.length === 1 ? 134 : trailHeights[index], allDone: stop.items.every(targetComplete),
   }));
   const activeDate = groups.find(group => group.items.some(item => currentIds.has(item.id)))?.date;
-  const lastDoneGroup = groups.findLast(group => group.items.some(item => item.complete));
-  const lastDone = lastDoneGroup?.items.find(item => item.complete);
+  const lastDoneGroup = groups.findLast(group => group.items.some(targetComplete));
+  const lastDone = lastDoneGroup?.items.find(targetComplete);
   const sameDate = groups[selectionIndex]?.items || [];
   const selectionOnPage = selectionIndex >= pageOffset && selectionIndex < pageOffset + pageSize;
   const percent = progress.total ? Math.round(100 * progress.done / progress.total) : 0;

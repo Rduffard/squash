@@ -29,6 +29,8 @@ Project owners can move active work up or down within its existing Backlog prior
 
 The ticket types are Release, Milestone, Objective, Task, Subtask and Bug. New releases are top-level. Milestones may be top-level or belong to a release. Objectives group work, Tasks can contain Tasks and Bugs, and Subtasks require a Task or Bug parent. The package exports the shared Work Management component and authenticated API client for integrations.
 
+Add a release in the Work Tree and enter a version and optional codename. Set a due date for a scheduled release. A release on scope completion can stay undated. Move unfinished work to a later release by editing its parent. After verification of scope and criteria, record actual delivery with evidence from the release drawer. The History tab keeps the scope and evidence used at delivery.
+
 ## Local development and release
 
 Set `VITE_API_BASE_URL` in a frontend `.env` file to point at a running [Crossworld backend](https://github.com/Rduffard/crossworld_backend). Then run:

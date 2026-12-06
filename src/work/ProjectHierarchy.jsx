@@ -195,12 +195,17 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
             <TicketIdentity {...{ item, edit }}>
               {!publicPreview && !planningTypes.has(item.type) && <span>{disciplines[item.discipline] || disciplines.engineering}</span>}
               {depth > 6 && <TicketLink item={items.get(parentId)} edit={edit} detail="Open parent" />}
+              {item.releaseVersion && <span>{item.releaseVersion}{item.releaseCodename ? ` · ${item.releaseCodename}` : ""}</span>}
               {item.dueDate && <span>Due <DueDate date={item.dueDate} /></span>}
               {blockedCount > 0 && <span className="wm-tree-blocked">{blockedCount} blocked {blockedCount === 1 ? "ticket" : "tickets"}</span>}
             </TicketIdentity>
             <div className="wm-tree-state">
               {(!rollup || publicPreview) && <TicketStatus item={item} />}
-              {!publicPreview && <DependencyState {...{ item, items, edit }} showsStatus={!rollup} />}
+              {!publicPreview && !item.releaseVersion && <DependencyState {...{ item, items, edit }} showsStatus={!rollup} />}
+              {item.releaseVersion && <div className="wm-structure-readiness">
+                <span>{item.releaseReady ? "Ready to deliver" : "Readiness pending"}</span>
+                <span>{item.releaseDelivery ? <>Delivered <DueDate date={item.releaseDelivery.at.slice(0, 10)} /></> : "Delivery not recorded"}</span>
+              </div>}
             </div>
             {rollup && <div className="wm-tree-rollup">
               {item.progress.total ? <>

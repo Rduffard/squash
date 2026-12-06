@@ -69,6 +69,7 @@ function WorkHistory({ detail, people, items }) {
         {" "}{({ created: "created this item", updated: "edited this item",
           commented: "added a comment", attached: "added an attachment",
           backlog_ranked: "moved this ticket from position " + entry.from + " to " + entry.to + " in its priority group",
+          release_delivered: "recorded delivery of " + entry.version,
           revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
           cloned: "cloned a work item", archived: "archived this item", restored: "restored this item",
           workflow_qa_passed: "recorded a passing QA assignment",
@@ -85,6 +86,12 @@ function WorkHistory({ detail, people, items }) {
         <time dateTime={entry.at}>{formatDate(entry.at)}</time>
         {["delivered", "implementation_recorded"].includes(entry.type) && <p>{entry.testedRevision || entry.revision} &middot; {entry.evidence}</p>}
         {entry.reason && <p>{entry.reason}</p>}
+        {entry.type === "release_delivered" && <>
+          <p>{entry.evidence}</p>
+          <details><summary>Scope recorded at delivery</summary><ul>{entry.scope.map(item =>
+            <li key={item.id}>#{item.number} {item.title}{item.criteria?.length > 0 &&
+              <ul>{item.criteria.map((criterion, index) => <li key={index}>{criterion.text}</li>)}</ul>}</li>)}</ul></details>
+        </>}
         {entry.type === "verification_recorded" && <>
           <p>{entry.outcome === "pass" ? "Passed" : "Failed"} ? {entry.testedRevision}</p>
           <p>{entry.evidence}</p>
@@ -114,6 +121,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const [section, setSection] = useState(recovered?.section || selection.section || "details");
   const [labels, setLabels] = useState(() => recovered?.labels ?? (selection.labels || []).join(", "));
   const [comment, setComment] = useState(recovered?.comment || "");
+  const [deliveryEvidence, setDeliveryEvidence] = useState("");
   const [verification, setVerification] = useState(recovered?.verification || emptyVerification);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -304,6 +312,13 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
     run(async () => {
       if (validatingRecovered) await validateRecovery();
       const payload = { ...draft, labels: [...new Set(labels.split(",").map(s => s.trim()).filter(Boolean))] };
+      if (!model.supportsReleasePlanning || draft.type !== "release") {
+        for (const key of ["releaseVersion", "releaseCodename", "releaseMode"]) delete payload[key];
+      } else if (draft.releaseVersion || current?.releaseVersion || draft.releaseCodename) {
+        payload.releaseVersion = draft.releaseVersion?.trim() || null;
+        payload.releaseCodename = draft.releaseCodename?.trim() || null;
+        payload.releaseMode = payload.releaseVersion ? draft.releaseMode || "completion" : null;
+      }
       if (!bug) {
         for (const key of ["severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "implementationRevision", "implementationEvidence"]) delete payload[key];
       }
@@ -398,7 +413,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       {error && <p className="wm-error" role="alert">{error}</p>}
       {detailError && <p className="wm-error" role="alert">{detailError} <button type="button"
         onClick={() => setDetailRequest(value => value + 1)}>Retry loading ticket</button></p>}
-      {section === "details" && current && (current.complete || current.status === "done") && <div className="wm-actions wm-ticket-state">
+      {section === "details" && current && !current.releaseVersion && (current.complete || current.status === "done") && <div className="wm-actions wm-ticket-state">
         <span>{current.complete ? "Verified complete" : isRecordedAudit(current)
           ? "Recorded audit · No delivery scope" : "Historical Done"}</span>
         {!!current.revalidationIds?.length && <>
@@ -412,6 +427,30 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         </>}
       </div>}
       {validatingRecovered && <p className="wm-ticket-state" role="status">Draft recovered. Review your changes before submitting.</p>}
+      {section === "details" && displayed.type === "release" && displayed.releaseVersion && <section className="wm-ticket-copy">
+        <h3>Release delivery</h3>
+        <p>{displayed.releaseVersion}{displayed.releaseCodename ? ` · ${displayed.releaseCodename}` : ""} · {
+          displayed.releaseMode === "scheduled" ? "Scheduled" : "On scope completion"}</p>
+        <p>{displayed.releaseReady ? "Ready to deliver" : "Scope or milestone criteria outstanding"}</p>
+        <p>{displayed.releaseDelivery ? <>Delivered <time dateTime={displayed.releaseDelivery.at}>
+          {formatDate(displayed.releaseDelivery.at)}</time></> : "Delivery not recorded"}</p>
+        {!readOnly && !dirty && displayed.releaseReady && !displayed.releaseDelivery && <form className="wm-form wm-form--single"
+          onSubmit={event => {
+            event.preventDefault();
+            void run(async () => {
+              try {
+                await request(root + "/" + id + "/release-delivery", {
+                  method: "POST", body: { revision: model.revision, evidence: deliveryEvidence.trim() },
+                });
+                onClose();
+              } finally { onChanged(); }
+            });
+          }}>
+          <label>Delivery evidence<textarea rows={2} required maxLength={2000} value={deliveryEvidence}
+            onChange={event => setDeliveryEvidence(event.target.value)} /></label>
+          <button type="submit" disabled={busy || !deliveryEvidence.trim()}>Record delivery</button>
+        </form>}
+      </section>}
       {pending && <div className="wm-form wm-form--single">
         <p>{busy ? "Submitting" : "Creation has not been confirmed"} · {pending.payload.title}</p>
         {!busy && <>
@@ -441,7 +480,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           disabledOption={unavailableAssignee ? { id: draft.assigneeId, label: assignmentLabel } : null} value={draft.assigneeId || ""}
           onChange={event => field("assigneeId", event.target.value || null)} /></label>
         <label>Type
-          <Select aria-label="Type" options={typeOptions} disabled={Boolean(id && (bug || qaBug)) || Object.keys(typeOptions).length === 1} value={draft.type} onChange={event => {
+          <Select aria-label="Type" options={typeOptions} disabled={Boolean(id && (bug || qaBug || current?.releaseVersion)) || Object.keys(typeOptions).length === 1} value={draft.type} onChange={event => {
             const type = event.target.value;
             setDraft(previous => ({
               ...previous, type, status: type === "bug" ? "backlog" : previous.status,
@@ -471,10 +510,26 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
               <label className="wm-field-wide" key={key}>{title}<textarea rows={2} maxLength={max} value={draft[key] || ""} onChange={event => field(key, event.target.value)} /></label>)}
           </DetailsGroup>
         </>}
+        {model.supportsReleasePlanning && draft.type === "release" && <DetailsGroup title="Release plan" open>
+          <div className="wm-form">
+            <label>Release version<input value={draft.releaseVersion || ""} placeholder="1.2.0" maxLength={80}
+              readOnly={Boolean(displayed.releaseDelivery)} onChange={event => field("releaseVersion", event.target.value || null)} /></label>
+            <label>Codename<input value={draft.releaseCodename || ""} maxLength={80}
+              readOnly={Boolean(displayed.releaseDelivery)} onChange={event => field("releaseCodename", event.target.value || null)} /></label>
+            <label>Release mode<select value={draft.releaseMode || "completion"} disabled={Boolean(displayed.releaseDelivery)}
+              onChange={event => field("releaseMode", event.target.value)}>
+              <option value="completion">On scope completion</option>
+              <option value="scheduled">Scheduled</option>
+            </select></label>
+          </div>
+        </DetailsGroup>}
         <DetailsGroup title="Scheduling and labels" open={Boolean(recovered?.labels) || undefined}>
-          <label>Start date<input type="date" value={draft.startDate || ""} onChange={event => field("startDate", event.target.value || null)} /></label>
+          <label>Start date<input type="date" value={draft.startDate || ""} readOnly={Boolean(displayed.releaseDelivery)}
+            onChange={event => field("startDate", event.target.value || null)} /></label>
           <label>Due date<input type="date" min={draft.startDate || undefined}
-            value={draft.dueDate || ""} onChange={event => field("dueDate", event.target.value || null)} /></label>
+            required={Boolean(draft.releaseVersion && draft.releaseMode === "scheduled")}
+            value={draft.dueDate || ""} readOnly={Boolean(displayed.releaseDelivery)}
+            onChange={event => field("dueDate", event.target.value || null)} /></label>
           <label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
             onChange={event => field("estimate", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>
           <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>

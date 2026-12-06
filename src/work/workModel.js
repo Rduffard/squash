@@ -65,6 +65,9 @@ export function draftFor({ id, version, ...item } = {}) {
     }),
     labels: item.labels || [], criteria: item.criteria || [], prerequisiteIds: item.prerequisiteIds || [],
     startDate: item.startDate || null, dueDate: item.dueDate || null, estimate: item.estimate ?? null,
+    ...(item.type === "release" && item.releaseVersion && {
+      releaseVersion: item.releaseVersion, releaseCodename: item.releaseCodename ?? null, releaseMode: item.releaseMode,
+    }),
   };
 }
 

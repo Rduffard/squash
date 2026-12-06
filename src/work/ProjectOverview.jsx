@@ -26,6 +26,10 @@ function comparePriority(a, b) {
 }
 
 function currentTargets(targets, type, inScope = () => true) {
+  if (type === "release") {
+    const planned = targets.filter(item => item.releaseVersion && !item.releaseDelivery);
+    if (planned.length) return { items: planned, label: "Planned releases" };
+  }
   const candidates = targets.filter(item => item.type === type && isOutstanding(item) && inScope(item));
   const active = candidates.filter(item => activeStatuses.has(item.status));
   if (active.length) return { items: active, label: `Current ${types[type].toLowerCase()}` };
@@ -71,7 +75,8 @@ function summarize(model) {
   const milestones = milestonesInScope.items.length ? milestonesInScope : unscheduledMilestones.length
     ? { items: unscheduledMilestones, label: "Unscheduled milestones in scope" } : currentTargets(targets, "milestone");
   const audits = active.filter(isRecordedAudit);
-  const achievements = active.filter(item => planningTypes.has(item.type) && item.complete)
+  const achievements = active.filter(item => planningTypes.has(item.type) &&
+    (item.releaseVersion ? item.releaseDelivery : item.complete))
     .sort((a, b) => compareDates(b, a));
   const activity = active.map(item => ({ item, time: Date.parse(item.updatedAt || item.createdAt) }))
     .filter(entry => Number.isFinite(entry.time)).sort((a, b) => b.time - a.time);
@@ -148,9 +153,10 @@ function TargetDetail({ item, detail, items, edit, today }) {
   return <section className="sq-journey-detail" id="squash-journey-detail" aria-labelledby={heading}>
     <div className="sq-journey-detail-main">
       <div className="sq-journey-detail-meta">
-        <span>{types[item.type]} · #{item.number}</span>
+        <span>{types[item.type]} · #{item.number}{item.releaseVersion && ` · ${item.releaseVersion}`}</span>
         <span data-tone={item.complete ? "done" : blocked || overdue ? "alert" : undefined}>
-          {item.complete ? "Complete" : blocked ? "Blocked or waiting" : overdue ? "Overdue" : <Status item={item} />}
+          {item.releaseVersion ? item.releaseReady ? "Ready to deliver" : "Readiness pending"
+            : item.complete ? "Complete" : blocked ? "Blocked or waiting" : overdue ? "Overdue" : <Status item={item} />}
         </span>
       </div>
       <h2 id={heading}>{item.title}</h2>
@@ -158,6 +164,8 @@ function TargetDetail({ item, detail, items, edit, today }) {
       <div className="sq-journey-detail-meta">
         <span data-tone={overdue ? "alert" : undefined}>{item.dueDate ? <>{overdue ? "Overdue · " : "Due "}<OverviewDate date={item.dueDate} /></> : "No due date"}</span>
         <span>{item.progress.total ? `${item.progress.done} of ${item.progress.total} work units verified` : "No tracked work in this scope"}</span>
+        {item.releaseVersion && <span>{item.releaseDelivery ? <>Delivered <OverviewDate date={item.releaseDelivery.at.slice(0, 10)} /></>
+          : "Delivery not recorded"}</span>}
       </div>
       {item.parentId && items.has(item.parentId) && <div className="sq-journey-parent">
         <GitBranch size={14} aria-hidden="true" /><TicketLink item={items.get(item.parentId)} edit={edit} />
