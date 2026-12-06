@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
-import { bugStatuses, disciplines, isBlocked, planningTypes, priorities, statuses, types } from "./workModel.js";
+import { bugStatuses, disciplines, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, types } from "./workModel.js";
 import "./ProjectOverview.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -13,7 +13,8 @@ const activeStatuses = new Set(["in_progress", "review"]);
 const resolvedDefectStatuses = new Set(["done", "rejected"]);
 
 function isOutstanding(item) {
-  return !item.complete && (item.type !== "bug" || !resolvedDefectStatuses.has(item.status) || isBlocked(item));
+  return !item.complete && !isRecordedAudit(item) &&
+    (item.type !== "bug" || !resolvedDefectStatuses.has(item.status) || isBlocked(item));
 }
 
 function compareDates(a, b) {
@@ -25,7 +26,7 @@ function comparePriority(a, b) {
 }
 
 function currentTargets(targets, type, inScope = () => true) {
-  const candidates = targets.filter(item => item.type === type && !item.complete && inScope(item));
+  const candidates = targets.filter(item => item.type === type && isOutstanding(item) && inScope(item));
   const active = candidates.filter(item => activeStatuses.has(item.status));
   if (active.length) return { items: active, label: `Current ${types[type].toLowerCase()}` };
   const dated = candidates.filter(item => item.dueDate);
@@ -38,7 +39,7 @@ function currentTargets(targets, type, inScope = () => true) {
 function summarize(model) {
   const items = new Map(model.items.map(item => [item.id, item]));
   const active = model.items.filter(item => !item.archivedAt && !item.removedAt);
-  const targets = active.filter(item => deliveryTypes.has(item.type)).sort(compareDates);
+  const targets = active.filter(item => deliveryTypes.has(item.type) && !isRecordedAudit(item)).sort(compareDates);
   const scope = new Map(targets.map(item => [item.id, []]));
   const outstanding = active.filter(isOutstanding);
   const blocked = outstanding.filter(isBlocked).sort(comparePriority);
@@ -66,14 +67,16 @@ function summarize(model) {
   const releaseIds = new Set(releases.items.map(item => item.id));
   const inReleaseScope = item => releaseIds.has(item.parentId);
   const milestonesInScope = currentTargets(targets, "milestone", inReleaseScope);
-  const unscheduledMilestones = targets.filter(item => item.type === "milestone" && !item.complete && !item.dueDate && inReleaseScope(item));
+  const unscheduledMilestones = targets.filter(item => item.type === "milestone" && isOutstanding(item) && !item.dueDate && inReleaseScope(item));
   const milestones = milestonesInScope.items.length ? milestonesInScope : unscheduledMilestones.length
     ? { items: unscheduledMilestones, label: "Unscheduled milestones in scope" } : currentTargets(targets, "milestone");
-  const achievements = active.filter(item => planningTypes.has(item.type) && item.complete).sort((a, b) => compareDates(b, a));
+  const audits = active.filter(isRecordedAudit);
+  const achievements = active.filter(item => planningTypes.has(item.type) && item.complete)
+    .sort((a, b) => compareDates(b, a));
   const activity = active.map(item => ({ item, time: Date.parse(item.updatedAt || item.createdAt) }))
     .filter(entry => Number.isFinite(entry.time)).sort((a, b) => b.time - a.time);
   const people = new Map((model.people || []).map(person => [person.id, person.name]));
-  return { items, active, targets, targetDetails, milestones, releases, achievements, blocked, defects, assignments, deadlines, activity, people };
+  return { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, defects, assignments, deadlines, activity, people };
 }
 
 function OverviewDate({ date }) {
@@ -81,6 +84,8 @@ function OverviewDate({ date }) {
 }
 
 function Status({ item }) {
+  if (item.complete) return item.type === "bug" ? bugStatuses[item.status] : statuses.done;
+  if (isRecordedAudit(item)) return "Recorded audit";
   return (item.type === "bug" ? bugStatuses : statuses)[item.status];
 }
 
@@ -176,7 +181,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
 export default function ProjectOverview({ project, model, edit, navigate }) {
   const today = todayFormat.format(new Date());
   const summary = useMemo(() => summarize(model), [model]);
-  const { items, active, targets, targetDetails, milestones, releases, achievements, blocked, defects, assignments, deadlines, activity, people } = summary;
+  const { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, defects, assignments, deadlines, activity, people } = summary;
   const [selectedId, setSelectedId] = useState(null);
   const currentIds = new Set([...milestones.items, ...releases.items].map(item => item.id));
   const defaultTarget = releases.items[0] || milestones.items[0] || targets.find(item => item.complete) || targets[0];
@@ -259,8 +264,9 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
             </FocusSection>
           </div>
           <FocusSection heading="Completed achievements" icon={Check} action={<TextAction onClick={() => navigate("tree")}>Open work tree</TextAction>}>
-            <BriefList entries={achievements} empty="No verified releases, milestones, or objectives yet."
-              render={item => <li key={item.id}><TicketLink {...{ item, edit }} /><small>{types[item.type]} complete</small></li>} />
+            <BriefList entries={[...audits, ...achievements]} empty="No verified releases, milestones, or objectives yet."
+              render={item => <li key={item.id}><TicketLink {...{ item, edit }} /><small>{isRecordedAudit(item)
+                ? "Recorded audit · No delivery scope" : types[item.type] + " complete"}</small></li>} />
           </FocusSection>
           <FocusSection heading="Recent activity" icon={History}>
             <BriefList entries={activity} empty="No ticket activity yet."

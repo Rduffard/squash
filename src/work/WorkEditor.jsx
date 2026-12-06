@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
-import { accessDenied, canRecoverDraft, draftFor, itemLabel, optionMap, parentTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
+import { accessDenied, canRecoverDraft, draftFor, isRecordedAudit, itemLabel, optionMap, parentTypes, planningTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
 import "./ticketEditor.css";
 
-export function Select({ options, placeholder, ...props }) {
+export function Select({ options, placeholder, disabledOption, ...props }) {
   return <select {...props}>
     {placeholder && <option value="">{placeholder}</option>}
+    {disabledOption && <option value={disabledOption.id} disabled>{disabledOption.label}</option>}
     {Object.entries(options).map(([id, title]) => <option value={id} key={id}>{title}</option>)}
   </select>;
 }
@@ -201,6 +202,14 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const people = optionMap(model.people, person => person.name);
   const others = model.items.filter(item => item.id !== id);
   const current = model.items.find(item => item.id === id);
+  const assignees = optionMap(model.people.filter(person => model.role === "owner"
+    ? planningTypes.has(draft.type) || person.canTakeAssignments !== false
+    : person.id === model.actorId), person => person.name);
+  const unavailableAssignee = draft.assigneeId && !Object.hasOwn(assignees, draft.assigneeId);
+  const assignedPerson = model.people.find(person => person.id === draft.assigneeId);
+  const assignmentLabel = assignedPerson
+    ? assignedPerson.name + (!planningTypes.has(draft.type) && assignedPerson.canTakeAssignments === false ? " (ineligible)" : "")
+    : "Former or unavailable member";
   const allowedParentTypes = parentTypes[draft.type];
   const parents = others.filter(item => !item.archivedAt && allowedParentTypes.includes(item.type));
   const historicalParent = draft.type === "release" && current?.type === "release"
@@ -389,7 +398,8 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       {detailError && <p className="wm-error" role="alert">{detailError} <button type="button"
         onClick={() => setDetailRequest(value => value + 1)}>Retry loading ticket</button></p>}
       {section === "details" && current && (current.complete || current.status === "done") && <div className="wm-actions wm-ticket-state">
-        <span>{current.complete ? "Verified complete" : "Historical Done"}</span>
+        <span>{current.complete ? "Verified complete" : isRecordedAudit(current)
+          ? "Recorded audit · No delivery scope" : "Historical Done"}</span>
         {!!current.revalidationIds?.length && <>
           <span>Revalidation required ({[...new Set([...current.revalidationIds, ...current.waitingOn])]
             .map(key => others.find(item => item.id === key)?.title || key).join(", ")})</span>
@@ -426,7 +436,8 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         <label>Status<Select aria-label="Status" options={ticketStatuses(draft.type, id ? current?.status : null, model.role)}
           disabled={current?.automaticCompletion && current.complete}
           value={current?.automaticCompletion && current.complete ? "done" : draft.status} onChange={event => field("status", event.target.value)} /></label>
-        <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={people} value={draft.assigneeId || ""}
+        <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={assignees}
+          disabledOption={unavailableAssignee ? { id: draft.assigneeId, label: assignmentLabel } : null} value={draft.assigneeId || ""}
           onChange={event => field("assigneeId", event.target.value || null)} /></label>
         <label>Type
           <Select aria-label="Type" options={typeOptions} disabled={Boolean(id && (bug || qaBug)) || Object.keys(typeOptions).length === 1} value={draft.type} onChange={event => {
@@ -520,10 +531,11 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         {readOnly && <>
           <p className="wm-ticket-state">{archivedAt ? "Archived work item" : "Read-only work item"}</p>
           <dl className="wm-ticket-facts">
-            <div><dt>Status</dt><dd>{outcome[displayed.status]}</dd></div>
+            <div><dt>Status</dt><dd>{current?.complete && planningTypes.has(displayed.type)
+              ? statuses.done : outcome[displayed.status]}</dd></div>
             <div><dt>Priority</dt><dd>{priorities[displayed.priority]}</dd></div>
             <div><dt>Type</dt><dd>{types[displayed.type]}</dd></div>
-            <div><dt>Assignee</dt><dd>{people[displayed.assigneeId] || "Unassigned"}</dd></div>
+            <div><dt>Assignee</dt><dd>{displayed.assigneeId ? assignmentLabel : "Unassigned"}</dd></div>
             <div><dt>Discipline</dt><dd>{disciplines[displayed.discipline]}</dd></div>
             {parent && <div><dt>Parent</dt><dd>{relatedLink(parent)}</dd></div>}
             {displayed.startDate && <div><dt>Start date</dt><dd>{displayed.startDate}</dd></div>}

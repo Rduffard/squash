@@ -23,8 +23,10 @@ export function PublicHeader() {
 export function PublicSignature() {
   return (
     <footer className="sq-public-signature">
-      <img src={signature} alt="" width="44" height="38" />
-      <span>Crossworld Creative</span>
+      <a href="https://crossworldcreative.com/">
+        <img src={signature} alt="" width="44" height="38" />
+        <span>Crossworld Creative</span>
+      </a>
     </footer>
   );
 }

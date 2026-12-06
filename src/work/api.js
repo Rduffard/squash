@@ -24,6 +24,7 @@ export function workApi(base, token) {
     if (!response.ok) {
       throw Object.assign(new Error(result?.message || "Request failed (" + response.status + ")"), {
         status: response.status,
+        code: result?.code,
       });
     }
     return result;

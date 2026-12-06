@@ -2,7 +2,7 @@ import React, { useId, useState } from "react";
 import { ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import { TicketPriority, TicketStatus, TicketType } from "./WorkTickets.jsx";
-import { disciplines, isBlocked, isReadyToStart, itemLabel, planningTypes, priorities, types } from "./workModel.js";
+import { disciplines, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types } from "./workModel.js";
 import "./ProjectHierarchy.css";
 
 const priorityOrder = Object.keys(priorities).reverse();
@@ -41,6 +41,7 @@ function DependencyState({ item, items, edit, showsStatus }) {
   let label;
   if (item.archivedAt) label = "Archived";
   else if (item.complete) label = "Verified complete";
+  else if (isRecordedAudit(item)) label = "Recorded audit";
   else if (item.revalidationIds?.length) label = "Revalidation required";
   else if (item.status === "blocked") label = "Blocked";
   else if (item.waitingOn.length) label = "Waiting on prerequisites";

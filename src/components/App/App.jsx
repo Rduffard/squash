@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Navigate, Route, Routes, useMatch } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useMatch } from "react-router-dom";
 import PublicDemo from "../PublicEntry/PublicDemo.jsx";
 import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayout.jsx";
@@ -47,6 +47,7 @@ function App() {
         accountId,
         projects: !accessDenied(failure) && prior?.accountId === accountId ? prior.projects : null,
         error: failure.message,
+        admissionRequired: failure.code === "squash_admission_required",
       }));
     }
   }, [accountId, api]);
@@ -116,7 +117,13 @@ function App() {
     <Route path="/register" element={<Register />} />
     <Route path="/invite" element={<InvitationPage onAccepted={syncProject} />} />
     <Route element={<ProtectedRoute />}>
-      <Route element={<DashboardLayout key={accountId} projects={projects} onCreateProject={openCreate}>
+      <Route element={current?.admissionRequired ? <main className="sq-entry">
+        <section className="sq-entry-card">
+          <h1>Squash workspace access</h1>
+          <p>{catalogError}</p>
+          <Link to="/public/demo">Explore the public demo</Link>
+        </section>
+      </main> : <DashboardLayout key={accountId} projects={projects} onCreateProject={openCreate}>
         {creationAccount && creationAccount === accountId && <ProjectDialog api={api} onCreated={syncProject} onClose={closeCreate} />}
       </DashboardLayout>}>
         <Route path="/dashboard" element={<DashboardHome projects={projects || emptyProjects} graphs={currentSummary?.graphs || {}}

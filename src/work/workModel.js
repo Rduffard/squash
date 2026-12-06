@@ -34,6 +34,11 @@ export const parentTypes = {
 export const planningTypes = new Set(["release", "milestone", "objective"]);
 export const itemLabel = item => "#" + item.number + " " + item.title;
 
+export function isRecordedAudit(item) {
+  return item.type === "milestone" && item.status === "done" && item.progress?.total === 0 &&
+    item.labels?.includes("phase-1-baseline-audit");
+}
+
 export function isBacklogItem(item) {
   return !item.complete && Object.hasOwn(types, item.type) && !planningTypes.has(item.type) &&
     !(item.type === "bug" && item.status === "rejected");

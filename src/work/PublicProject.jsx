@@ -20,12 +20,13 @@ const engineeringBugStatuses = new Set(["backlog", "ready", "in_progress"]);
 
 function publishedModel(demo) {
   const byId = new Map();
-  for (const { number, title, type, status, priority, parentNumber } of demo) {
+  for (const { number, title, type, status, priority, parentNumber, discipline } of demo) {
     const knownStatuses = type === "bug" ? bugStatuses : statuses;
     if (!Number.isSafeInteger(number) || number < 1 || typeof title !== "string" ||
       !Object.hasOwn(types, type) || !Object.hasOwn(knownStatuses, status) || !Object.hasOwn(priorities, priority)) continue;
     const id = String(number);
-    byId.set(id, { id, number, title, type, status, priority, parentNumber, complete: status === "done", waitingOn: [] });
+    byId.set(id, { id, number, title, type, status, priority, parentNumber,
+      discipline: discipline === "qa" ? "qa" : "engineering", complete: status === "done", waitingOn: [] });
   }
 
   const items = [...byId.values()].map(({ parentNumber, ...item }) => ({
@@ -50,10 +51,13 @@ function publishedModel(demo) {
 function matchesView(item, view) {
   switch (view) {
     case "engineering-work":
-      return item.type === "bug" ? engineeringBugStatuses.has(item.status) : !planningTypes.has(item.type);
+      return item.type === "bug" ? engineeringBugStatuses.has(item.status) :
+        !planningTypes.has(item.type) && item.discipline === "engineering";
     case "bugs":
       return item.type === "bug";
     case "qa-work":
+      return item.type === "bug" ? bugsForQA.has(item.status) :
+        !planningTypes.has(item.type) && item.discipline === "qa";
     case "qa-bugs":
       return item.type === "bug" && bugsForQA.has(item.status);
     case "backlog":
@@ -145,7 +149,7 @@ function PublishedWorkspace({ project, model }) {
           <div>
             <p className="wm-breadcrumb"><span>{project.name}</span><ChevronRight size={13} aria-hidden="true" />{labels[view].group}</p>
             <h1>{labels[view].label}</h1>
-            {view === "qa-work" && <p className="sq-public-qa-note">Follow published bugs from Engineering handoff to QA validation.</p>}
+            {view === "qa-work" && <p className="sq-public-qa-note">Explore testing assignments and defects ready for QA.</p>}
           </div>
         </header>
         <div className="wm-summary">

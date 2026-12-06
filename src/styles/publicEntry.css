@@ -207,12 +207,12 @@
 .sq-public-signature {
   display: flex;
   align-items: center;
-  gap: 9px;
   min-height: 63px;
   border-top: 1px solid #f6b08730;
   color: #dcc0b0;
   font: 600 .875rem/1 "Bricolage Grotesque", Arial, sans-serif;
 }
+.sq-public-signature a { display: inline-flex; align-items: center; gap: 9px; color: inherit; }
 .sq-public-signature img { display: block; width: 30px; height: auto; }
 
 .sq-public-form {

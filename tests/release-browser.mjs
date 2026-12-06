@@ -65,6 +65,7 @@ try {
   const origin = "http://127.0.0.1:" + server.address().port;
   process.env.VITE_API_BASE_URL = origin;
   await build({ build: { outDir: dist, emptyOutDir: false } });
+  process.env.NODE_ENV = "test";
   const credentials = { email: "browser@example.com", password: "Fixture-test-123!" };
   const signup = await fetch(origin + "/auth/signup", {
     method: "POST",
@@ -72,6 +73,7 @@ try {
     body: JSON.stringify({ ...credentials, name: "Browser Owner" }),
   });
   assert.equal(signup.status, 201);
+  const ownerId = (await signup.json())._id;
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   page.setDefaultTimeout(30000);
@@ -1190,6 +1192,9 @@ try {
     const unpublishedDescription = "Synthetic description excluded from the public snapshot";
     const publicRelease = await addTicket({ title: "Sample delivery release", type: "release" });
     const publicMilestone = await addTicket({ title: "Sample delivery milestone", type: "milestone", parentId: publicRelease.id });
+    const publicTesting = await addTicket({
+      title: "Verify the new-account walkthrough", discipline: "qa", status: "done", parentId: publicMilestone.id,
+    });
     let publicBug = await addTicket({
       title: "Validate published ticket grouping",
       type: "bug",
@@ -1216,7 +1221,7 @@ try {
     await projectSettings.getByRole("button", { name: "Save visibility", exact: true }).click();
     await projectSettings.getByRole("link", { name: "Open public project page" }).waitFor();
     await projectSettings.getByRole("button", { name: "Public demo", exact: true }).click();
-    for (const item of [demoItems[0], demoItems[14], publicRelease, publicMilestone, publicBug]) {
+    for (const item of [demoItems[0], demoItems[14], publicRelease, publicMilestone, publicTesting, publicBug]) {
       await projectSettings.getByLabel("#" + item.number + " " + item.title).check();
     }
     await projectSettings.getByLabel("I confirm the selected item information can be public.").check();
@@ -1240,6 +1245,8 @@ try {
     const publicPath = origin + "/public/project/" + fixtureId;
     await visitor.waitForURL(publicPath);
     await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
+    assert.equal(await visitor.getByRole("link", { name: "Crossworld Creative", exact: true }).getAttribute("href"),
+      "https://crossworldcreative.com/");
     await visitor.getByText("Synthetic demonstration project", { exact: true }).waitFor();
     await visitor.getByText("Milestone · " + publicRelease.title, { exact: true }).waitFor();
     assert.ok(await fitsViewport());
@@ -1255,6 +1262,7 @@ try {
     const ticket = (item) => board.getByRole("button", { name: item.title, exact: true });
     await ticket(demoItems[0]).waitFor();
     await ticket(demoItems[14]).waitFor();
+    assert.equal(await ticket(publicTesting).count(), 0);
     assert.equal(await ticket(demoItems[1]).count(), 0);
     assert.equal(await board.getByTitle("Ticket actions", { exact: true }).count(), 0);
     assert.equal(await board.locator('[draggable="true"]').count(), 0);
@@ -1266,6 +1274,7 @@ try {
 
     await projectSection("QA").getByRole("button", { name: "Work", exact: true }).click();
     await ticket(publicBug).waitFor();
+    await ticket(publicTesting).waitFor();
     await showcase.getByRole("button", { name: "List", exact: true }).click();
     await showcase.getByRole("table").getByRole("button", { name: publicBug.title, exact: true }).waitFor();
     await projectSection("Project").getByRole("button", { name: "Work Tree", exact: true }).click();
@@ -1318,6 +1327,26 @@ try {
       assert.equal(headers.cookie, undefined);
     }
     assert.equal((await visitor.request.get(fixtureRoot + "/work")).status(), 401);
+    const admission = process.env.SQUASH_ADMISSION_ACCOUNT_IDS;
+    process.env.SQUASH_ADMISSION_ACCOUNT_IDS = ownerId;
+    try {
+      const unadmitted = { email: "unadmitted@example.com", password: "Fixture-test-123!" };
+      assert.equal((await visitor.request.post(origin + "/auth/signup", {
+        data: { ...unadmitted, name: "Unadmitted Browser" },
+      })).status(), 201);
+      await visitor.goto(origin + "/login");
+      await visitor.getByLabel("Email").fill(unadmitted.email);
+      await visitor.getByLabel("Password").fill(unadmitted.password);
+      await visitor.getByRole("button", { name: "Log in", exact: true }).click();
+      await visitor.getByRole("heading", { name: "Squash workspace access" }).waitFor();
+      assert.equal(await visitor.getByRole("button", { name: "New project", exact: true }).count(), 0);
+      await visitor.getByRole("link", { name: "Explore the public demo", exact: true }).click();
+      await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
+      assert.ok(await fitsViewport());
+    } finally {
+      if (admission === undefined) delete process.env.SQUASH_ADMISSION_ACCOUNT_IDS;
+      else process.env.SQUASH_ADMISSION_ACCOUNT_IDS = admission;
+    }
     await Promise.all([visitor.close(), signedVisitor.close()]);
     console.log("Public demo navigation, read-only workspace, hierarchy, ticket links and data isolation passed");
   }
@@ -1402,6 +1431,24 @@ try {
   await page.waitForURL(origin + "/projects");
   assert.equal((await page.request.get(projectList + "/" + directoryFixture._id, { headers: auth })).status(), 404);
   console.log("Project creation, slug availability, edits, multi-project explorer and lifecycle passed");
+
+  const baselineAudit = await addTicket({
+    title: "Phase 1 Baseline Audit", type: "milestone", labels: ["phase-1-baseline-audit"],
+    description: "Baseline audit completed on 2026-12-03. Evidence retained with the audit.",
+  });
+  const historicalDelivery = await addTicket({ title: "Historical delivery fixture", type: "release" });
+  await addTicket({ title: "Verified delivery fixture", status: "done", parentId: historicalDelivery.id });
+  await Graph.updateOne({ _id: fixtureId, "items.id": baselineAudit.id }, {
+    $set: { "items.$.status": "done" }, $inc: { revision: 1 },
+  });
+  await page.goto(fixtureOverview);
+  const achievements = page.getByRole("region", { name: "Completed achievements" });
+  await achievements.getByText("Recorded audit · No delivery scope", { exact: true }).waitFor();
+  await achievements.getByRole("button", { name: new RegExp(historicalDelivery.title) }).waitFor();
+  await achievements.getByRole("button", { name: /Phase 1 Baseline Audit/ }).click();
+  await page.waitForURL(fixtureOverview + "/tickets/" + baselineAudit.number);
+  await page.getByRole("dialog").getByText("Recorded audit · No delivery scope", { exact: true }).waitFor();
+  assert.equal((await (await page.request.get(fixtureRoot + "/work/" + historicalDelivery.id, { headers: auth })).json()).status, "backlog");
 
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {

@@ -1,7 +1,7 @@
 import React from "react";
 import { ArrowDown, ArrowUp, Bug, CheckSquare2, ChevronsUp, CircleDot, Equal, GitBranch, Layers, MoreHorizontal, Package, Flag } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
-import { bugStatuses, priorities, statuses, types } from "./workModel.js";
+import { bugStatuses, planningTypes, priorities, statuses, types } from "./workModel.js";
 
 const typeIcons = {
   bug: Bug, task: CheckSquare2, subtask: GitBranch, objective: Layers,
@@ -27,8 +27,9 @@ function AssignedTo({ name, compact = false }) {
 }
 
 export function TicketStatus({ item }) {
-  const status = (item.type === "bug" ? bugStatuses : statuses)[item.status];
-  return <span className="wm-ticket-status" data-status={item.status}><i aria-hidden="true" />{status}</span>;
+  const status = item.complete && planningTypes.has(item.type) ? "done" : item.status;
+  const label = (item.type === "bug" ? bugStatuses : statuses)[status];
+  return <span className="wm-ticket-status" data-status={status}><i aria-hidden="true" />{label}</span>;
 }
 
 function TicketReadiness({ item, items, compact }) {

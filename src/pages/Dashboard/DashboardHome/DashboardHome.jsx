@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { ArrowRight, CalendarDays, CircleAlert, ClipboardCheck, CodeXml, History, ListTodo } from "lucide-react";
 import { Link } from "react-router-dom";
 import ProjectIcon from "../../../work/ProjectIcon.jsx";
-import { bugStatuses, priorities, statuses, types } from "../../../work/workModel.js";
+import { bugStatuses, isRecordedAudit, priorities, statuses, types } from "../../../work/workModel.js";
 import { projectPath, ticketPath, ticketWorkspace } from "../../../work/workspaceViews.js";
 import "./DashboardHome.css";
 
@@ -16,7 +16,7 @@ function statusOf(item) {
 }
 
 function isOutstanding(item) {
-  return !item.complete && !(item.type === "bug" && ["done", "rejected"].includes(item.status));
+  return !item.complete && !isRecordedAudit(item) && !(item.type === "bug" && ["done", "rejected"].includes(item.status));
 }
 
 function blockedState(item) {
