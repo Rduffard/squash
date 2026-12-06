@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Link, Navigate, Route, Routes, useMatch, useNavigate } from "react-router-dom";
 import PublicDemo from "../PublicEntry/PublicDemo.jsx";
-import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
+import DashboardHome, { MyWork } from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayout.jsx";
 import Landing from "../../pages/Landing/Landing.jsx";
 import Login from "../../pages/Login/Login.jsx";
@@ -27,6 +27,8 @@ function App() {
   const navigate = useNavigate();
   const api = useMemo(() => workApi(API_BASE, getToken), [getToken]);
   const onDashboard = Boolean(useMatch({ path: "/dashboard", end: true }));
+  const onOverview = Boolean(useMatch({ path: "/dashboard/overview", end: true }));
+  const onPortfolio = onDashboard || onOverview;
   const onProjects = Boolean(useMatch("/projects/*"));
   const onSettings = Boolean(useMatch("/settings"));
   const [catalog, setCatalog] = useState(null);
@@ -42,9 +44,26 @@ function App() {
   const loadProjects = useCallback(async signal => {
     try {
       const entries = await api("/squash/projects", { signal });
-      if (!signal.aborted) setCatalog({ accountId, projects: entries, error: "" });
+      if (signal.aborted) return;
+      const activeIds = new Set(entries.filter(entry => !entry.archivedAt).map(entry => entry._id));
+      setCatalog(prior => ({
+        accountId,
+        projects: entries,
+        error: "",
+        removed: prior?.accountId === accountId && prior.projects?.some(project =>
+          !project.archivedAt && !activeIds.has(project._id)),
+      }));
+      setSummary(prior => {
+        if (prior?.accountId !== accountId) return prior;
+        const ids = Object.keys(prior.graphs);
+        return ids.every(id => activeIds.has(id)) ? prior : {
+          ...prior,
+          graphs: Object.fromEntries(ids.filter(id => activeIds.has(id)).map(id => [id, prior.graphs[id]])),
+        };
+      });
     } catch (failure) {
       if (signal.aborted) return;
+      if (accessDenied(failure)) setSummary(null);
       setCatalog(prior => ({
         accountId,
         projects: !accessDenied(failure) && prior?.accountId === accountId ? prior.projects : null,
@@ -61,28 +80,36 @@ function App() {
     setSummary(prior => {
       const graphs = {};
       let unavailable = 0;
+      let denied = 0;
       reads.forEach((read, index) => {
         const id = ids[index];
         if (read.status === "fulfilled") {
           graphs[id] = read.value;
         } else {
-          unavailable++;
           const previous = prior?.accountId === accountId && prior.graphs[id];
-          if (previous && !accessDenied(read.reason)) graphs[id] = previous;
+          if (accessDenied(read.reason)) {
+            denied++;
+          } else {
+            unavailable++;
+            if (previous) graphs[id] = previous;
+          }
         }
       });
       return {
         accountId,
         projectsKey,
         graphs,
-        error: unavailable ? "Project progress could not be refreshed for " + unavailable + (unavailable === 1 ? " project." : " projects.") : "",
+        error: [
+          denied && "Work is no longer available in one or more projects.",
+          unavailable && "Some project work could not be refreshed. Previously loaded work is shown where available.",
+        ].filter(Boolean).join(" "),
       };
     });
   }, [accountId, api, projectsKey]);
 
   const signedIn = Boolean(accountId && !isLoading);
-  useVisibleRefresh(loadProjects, 15000, signedIn && (onDashboard || onProjects || onSettings), catalogRevision);
-  useVisibleRefresh(loadSummary, 45000, signedIn && onDashboard && Boolean(projectsKey));
+  useVisibleRefresh(loadProjects, 15000, signedIn && (onPortfolio || onProjects || onSettings), catalogRevision);
+  useVisibleRefresh(loadSummary, 45000, signedIn && onPortfolio && Boolean(projectsKey), catalogRevision);
 
   const invalidate = useCallback(() => setCatalogRevision(value => value + 1), []);
   const syncProject = useCallback(project => {
@@ -107,7 +134,16 @@ function App() {
   }, [accountId, invalidate]);
   const catalogError = current?.error || "";
   const projectCatalog = { projects, error: catalogError, invalidate, removeProject };
-  const dashboardLoading = Boolean((projectsKey && !currentSummary) || (!projects && !catalogError));
+  const portfolio = {
+    projects: projects || emptyProjects,
+    graphs: currentSummary?.graphs || {},
+    actorId: accountId,
+    loading: Boolean((projectsKey && !currentSummary) || (!projects && !catalogError)),
+    refreshing: Boolean(projectsKey && currentSummary && currentSummary.projectsKey !== projectsKey),
+    loadError: [catalogError, projectsKey && currentSummary?.error].filter(Boolean).join(" "),
+    accessChanged: current?.removed,
+  };
+
   const openCreate = () => setCreationAccount(accountId);
   const closeCreate = () => setCreationAccount(null);
 
@@ -132,9 +168,8 @@ function App() {
       </main> : <DashboardLayout key={accountId} projects={projects} onCreateProject={openCreate}>
         {creationAccount && creationAccount === accountId && <ProjectDialog api={api} onCreated={syncProject} onClose={closeCreate} />}
       </DashboardLayout>}>
-        <Route path="/dashboard" element={<DashboardHome projects={projects || emptyProjects} graphs={currentSummary?.graphs || {}}
-          actorId={accountId} loading={dashboardLoading} refreshing={Boolean(projectsKey && currentSummary && currentSummary.projectsKey !== projectsKey)}
-          loadError={[catalogError, projectsKey && currentSummary?.error].filter(Boolean).join(" ")} />} />
+        <Route path="/dashboard" element={<MyWork {...portfolio} />} />
+        <Route path="/dashboard/overview" element={<DashboardHome {...portfolio} />} />
         <Route path="/projects" element={<Projects {...{ projects }} loadError={catalogError} onCreateProject={openCreate} onRetry={invalidate} />} />
         <Route path="/projects/:projectSlug/*" element={<WorkPage api={api} projectCatalog={projectCatalog} onProjectsChanged={syncProject} />} />
         <Route path="/settings" element={<Settings />} />

@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { ArrowRight, CalendarDays, CircleAlert, ClipboardCheck, CodeXml, History, ListTodo } from "lucide-react";
 import { Link } from "react-router-dom";
 import ProjectIcon from "../../../work/ProjectIcon.jsx";
-import { bugStatuses, isRecordedAudit, priorities, statuses, types } from "../../../work/workModel.js";
+import { bugsForQA, bugStatuses, canEditTicket, isReadyToStart, isRecordedAudit, priorities, statuses, types } from "../../../work/workModel.js";
 import { projectPath, ticketPath, ticketWorkspace } from "../../../work/workspaceViews.js";
 import "./DashboardHome.css";
 
@@ -100,6 +100,69 @@ function WorkRow({ entry: { item, project }, badge, tone, time }) {
   </li>;
 }
 
+function WorkDeadline({ due }) {
+  return <time dateTime={due}>{dayFormat.format(new Date(due + "T00:00:00Z"))}</time>;
+}
+
+const keyFor = ({ project, item }) => project._id + ":" + item.id;
+
+export function MyWork({ projects, graphs, actorId, loading, refreshing, loadError, accessChanged }) {
+  const active = projects.filter(project => !project.archivedAt);
+  const loaded = active.filter(project => graphs[project._id]);
+  const visible = loaded.flatMap(project => {
+    const graph = graphs[project._id];
+    const actor = graph.actorId || actorId;
+    const role = project.role || graph.role;
+    return graph.items.filter(item => !item.archivedAt && isOutstanding(item)).map(item => ({
+      item, project, role,
+      assigned: Boolean(actor && item.assigneeId === actor),
+      editable: canEditTicket({ role, actorId: actor }, item),
+    }));
+  });
+  const assigned = visible.filter(entry => entry.assigned).sort(comparePriority);
+  const canStart = ({ item, editable, role }) => editable && (item.type !== "bug" || role !== "qa");
+  const ready = assigned.filter(entry => canStart(entry) && isReadyToStart(entry.item));
+  const corrections = assigned.filter(entry => canStart(entry) && entry.item.type === "bug" &&
+    ["ready", "in_progress"].includes(entry.item.status));
+  const awaitsValidation = ({ item, role }) => ["owner", "qa"].includes(role) && item.type === "bug" && bugsForQA.has(item.status);
+  const validations = visible.filter(awaitsValidation).sort(comparePriority);
+  const related = visible.filter(entry => entry.assigned || awaitsValidation(entry));
+  const blocked = related.filter(({ item }) => blockedState(item)).sort(comparePriority);
+  const deadlines = related.filter(({ item }) => item.dueDate)
+    .sort((a, b) => a.item.dueDate.localeCompare(b.item.dueDate) || comparePriority(a, b));
+  const today = new Intl.DateTimeFormat("sv-SE").format(new Date());
+  const pending = loading || refreshing;
+  const missing = loaded.length !== active.length;
+  const emptyStatus = pending ? "Loading project work…" : missing ? "Some project work is unavailable." : "";
+
+  function list(title, icon, entries, empty, badge = item => blockedState(item) || statusOf(item)) {
+    return <DashboardPanel title={title} icon={icon}>
+      <DashboardList label={title.toLowerCase()} entries={entries} empty={emptyStatus || empty}
+        render={entry => <WorkRow key={keyFor(entry)} entry={entry} badge={badge(entry.item)}
+          tone={blockedState(entry.item) || entry.item.dueDate && entry.item.dueDate < today ? "attention" : undefined}
+          time={entry.item.dueDate && <WorkDeadline due={entry.item.dueDate} />} />} />
+    </DashboardPanel>;
+  }
+
+  return <section className="dashboard">
+    <header className="dashboard__page-header"><h1>My Work</h1></header>
+    {loadError && <p className="dashboard__error" role="status">{loadError}</p>}
+    {accessChanged && <p className="dashboard__coverage" role="status">One or more projects are no longer available in My Work.</p>}
+    {loading && !projects.length ? <p className="dashboard__blank" role="status">Loading your projects…</p> :
+      !projects.length && !loadError ? <section className="dashboard__panel dashboard__empty">
+        <h2>No projects yet</h2>
+        <Link className="dashboard__action" to="/projects">Open project directory <ArrowRight size={15} aria-hidden="true" /></Link>
+      </section> : projects.length > 0 && <div className="dashboard__columns">
+        {list("Assigned to you", ListTodo, assigned, "No outstanding tickets are assigned to you.")}
+        {list("Ready to start", ListTodo, ready, "No assigned tickets are ready to start.", () => "Ready to start")}
+        {list("Bug corrections", CodeXml, corrections, "No bug corrections are assigned to you.")}
+        {list("Bug validations", ClipboardCheck, validations, "No bugs are awaiting validation in projects where you can perform QA.")}
+        {list("Blocked or waiting", CircleAlert, blocked, "No relevant tickets are blocked or waiting.")}
+        {list("Deadlines", CalendarDays, deadlines, "No deadlines on your outstanding work.", item => item.dueDate < today ? "Overdue" : "Due")}
+      </div>}
+  </section>;
+}
+
 export default function DashboardHome({ projects = [], graphs = {}, actorId, loading, refreshing, loadError }) {
   const workspacesHeading = useId();
   const active = projects.filter(project => !project.archivedAt);
@@ -122,7 +185,6 @@ export default function DashboardHome({ projects = [], graphs = {}, actorId, loa
   }, { done: 0, total: 0 });
   const today = new Intl.DateTimeFormat("sv-SE").format(new Date());
   const emptyStatus = loading || refreshing ? "Waiting for project work…" : missing ? "Work summaries are incomplete." : "";
-  const keyFor = ({ project, item }) => project._id + ":" + item.id;
 
   return <section className="dashboard">
     <header className="dashboard__page-header">

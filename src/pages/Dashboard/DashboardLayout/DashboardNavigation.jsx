@@ -1,5 +1,5 @@
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { CircleUserRound, FolderOpen, LayoutDashboard, LogOut, Plus } from "lucide-react";
+import { CircleUserRound, FolderOpen, LayoutDashboard, ListTodo, LogOut, Plus } from "lucide-react";
 import { useAuth } from "../../../hooks/useAuth.js";
 import { getUserDisplayName } from "../../../utils/userDisplay.js";
 import { PortfolioExplorer } from "../../../work/ProjectExplorer.jsx";
@@ -15,7 +15,8 @@ export default function DashboardNavigation({ projects, onCreateProject, onNavig
 
   return <nav aria-label="Application navigation" className="sq-app-nav">
     <div className="sq-app-links">
-      <NavLink to="/dashboard" end className="sq-nav-link" onClick={onNavigate}><LayoutDashboard size={16} aria-hidden="true" />Dashboard</NavLink>
+      <NavLink to="/dashboard" end className="sq-nav-link" onClick={onNavigate}><ListTodo size={16} aria-hidden="true" />My Work</NavLink>
+      <NavLink to="/dashboard/overview" end className="sq-nav-link" onClick={onNavigate}><LayoutDashboard size={16} aria-hidden="true" />Portfolio overview</NavLink>
       <div className="sq-project-directory">
         <NavLink to="/projects" end className="sq-nav-link" onClick={onNavigate}><FolderOpen size={16} aria-hidden="true" />Projects</NavLink>
         <button className="sq-icon-button sq-project-add" type="button" title="New project" aria-label="New project"
