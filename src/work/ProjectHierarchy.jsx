@@ -1,5 +1,5 @@
 import React, { useId, useState } from "react";
-import { ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import { TicketPriority, TicketStatus, TicketType } from "./WorkTickets.jsx";
 import { disciplines, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types } from "./workModel.js";
@@ -79,12 +79,10 @@ function BacklogScope({ item, items, edit }) {
 }
 
 function compareDueDates(a, b) {
-  if (a.dueDate === b.dueDate) return a.number - b.number;
-  if (!a.dueDate || !b.dueDate) return a.dueDate ? -1 : 1;
-  return a.dueDate.localeCompare(b.dueDate);
+  return (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.number - b.number;
 }
 
-function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, canEdit, change, busy, filtered }) {
+function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, canEdit, change, busy, filtered, moveRank, rankFiltered }) {
   const byPriority = new Map();
   for (const item of visible) {
     if (!byPriority.has(item.priority)) byPriority.set(item.priority, []);
@@ -100,6 +98,7 @@ function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, can
         <span><i data-tone="blocked" aria-hidden="true" />{blocked} blocked or waiting</span>
       </div>}
     </header>
+    {moveRank && rankFiltered && <p className="wm-empty" role="status">Clear filters other than priority to change backlog order.</p>}
     {visible.length === 0 && <p className="wm-empty">{filtered ? "No outstanding work matches these filters." : "No outstanding work."}</p>}
     {priorityOrder.map(priority => {
       const entries = byPriority.get(priority);
@@ -107,7 +106,8 @@ function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, can
       return <section key={priority} className="wm-queue-group" aria-label={priorities[priority] + " priority"}>
         <h3 data-priority={priority}>{priorities[priority]} priority <span>{entries.length}</span></h3>
         <ul className="wm-structure-list" role="list">
-          {entries.sort(compareDueDates).map(item => <li className="wm-queue-row" key={item.id}>
+          {entries.sort((a, b) => (a.backlogRank ?? Infinity) - (b.backlogRank ?? Infinity) || compareDueDates(a, b))
+            .map((item, index) => <li className="wm-queue-row" key={item.id}>
             <TicketIdentity {...{ item, edit }}>
               {!publicPreview && <span>{disciplines[item.discipline] || disciplines.engineering}</span>}
             </TicketIdentity>
@@ -123,6 +123,15 @@ function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, can
             {!publicPreview && <div className="wm-queue-priority">
               {canEdit?.(item) ? <Select options={priorities} aria-label={`Priority for ${item.title}`} value={item.priority}
                 disabled={busy} onChange={event => change(item, { priority: event.target.value })} /> : <TicketPriority item={item} />}
+              {moveRank && !rankFiltered && entries.length > 1 && <div className="wm-queue-rank">
+                {[["up", <ArrowUp size={16} aria-hidden="true" />, index === 0],
+                  ["down", <ArrowDown size={16} aria-hidden="true" />, index === entries.length - 1]].map(([direction, icon, edge]) =>
+                  <button type="button" key={direction} aria-disabled={edge || busy}
+                    aria-label={`Move ${itemLabel(item)} ${direction} in ${priorities[priority]} priority`}
+                    onClick={() => { if (!edge && !busy) void moveRank(item, direction); }}>
+                    {icon}
+                  </button>)}
+              </div>}
             </div>}
           </li>)}
         </ul>

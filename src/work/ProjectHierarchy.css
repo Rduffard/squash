@@ -79,6 +79,9 @@
 .wm-queue-owner { grid-area: owner; display: grid; gap: 2px; }
 .wm-queue-owner .wm-structure-muted { font-size: .71rem; }
 .wm-queue-priority { grid-area: priority; justify-self: end; }
+.wm-queue-rank { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: 4px; }
+.wm .wm-queue-rank button { display: grid; place-items: center; min-width: 34px; min-height: 34px; padding: 0; }
+.wm .wm-queue-rank button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .wm .wm-queue-priority select { max-width: 100%; min-height: 28px; padding: 3px 4px; font-size: .72rem; color: var(--wm-muted); }
 
 .wm-tree { --branch-indent: 18px; }
@@ -134,4 +137,5 @@
 @media (pointer: coarse) {
   .wm .wm-structure-title { min-height: 36px; padding-block: 5px; }
   .wm .wm-structure-icon, .wm .wm-queue-priority select, .wm .wm-structure-head .wm-actions button { min-height: 44px; }
+  .wm .wm-queue-rank button { min-width: 44px; min-height: 44px; }
 }

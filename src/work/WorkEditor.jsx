@@ -68,6 +68,7 @@ function WorkHistory({ detail, people, items }) {
         <strong>{people[entry.actorId] || entry.actorId || "System"}</strong>
         {" "}{({ created: "created this item", updated: "edited this item",
           commented: "added a comment", attached: "added an attachment",
+          backlog_ranked: "moved this ticket from position " + entry.from + " to " + entry.to + " in its priority group",
           revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
           cloned: "cloned a work item", archived: "archived this item", restored: "restored this item",
           workflow_qa_passed: "recorded a passing QA assignment",

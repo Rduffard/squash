@@ -25,6 +25,8 @@ React, Vite and React Router use the existing Squash API. The signed-in applicat
 
 Browser sign-in retains the requested local path, query and fragment. Project owners can change the slug in settings. Links using the old slug stop working, while tickets and membership stay attached to the project’s internal ID.
 
+Project owners can move active work up or down within its existing Backlog priority group. Priority filters retain the controls. Clear the search and other filters to see the complete group before moving a ticket. Existing tickets use due date and ticket number until the first manual move. New and reprioritized tickets follow manually ranked tickets in their group.
+
 The ticket types are Release, Milestone, Objective, Task, Subtask and Bug. New releases are top-level. Milestones may be top-level or belong to a release. Objectives group work, Tasks can contain Tasks and Bugs, and Subtasks require a Task or Bug parent. The package exports the shared Work Management component and authenticated API client for integrations.
 
 ## Local development and release

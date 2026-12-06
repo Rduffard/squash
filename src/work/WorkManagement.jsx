@@ -111,6 +111,23 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     }
   }
 
+  async function moveRank(item, direction) {
+    const key = item.id + ":rank";
+    setBusy(true);
+    try {
+      await api(root + "/" + item.id + "/rank", { method: "PATCH", body: { direction, revision: model.revision } });
+      dismissMutation(key);
+    } catch (failure) {
+      if (projectAccessLost(failure)) { closeUnavailable(); return; }
+      setMutationErrors(previous => ({
+        ...previous, [key]: { title: item.title, message: failure.message },
+      }));
+    } finally {
+      refreshData();
+      setBusy(false);
+    }
+  }
+
   if (!model) return <div className="wm-empty" role={error ? "alert" : "status"}>
     {error || "Loading project work…"} {error && <button onClick={() => { setError(""); refreshData(); }}>Retry</button>}
   </div>;
@@ -277,6 +294,8 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         selectedId={selection?.id || lastSelectedId} title="Tickets" /> : defects ?
       <DefectWorkspace key={view} {...{ model, people, items, qa }} edit={open} selectedId={selection?.id || lastSelectedId} /> :
       <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered }} all={model.items} edit={open}
+        moveRank={model.canRankBacklog && !snapshot && !project.archivedAt && !showArchived ? moveRank : undefined}
+        rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType)}
         canCreatePlanning={model.role === "owner"}
         canEdit={item => !snapshot && !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} />}
     {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, ticketHref }}
