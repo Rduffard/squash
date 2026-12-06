@@ -22,6 +22,8 @@ export const explorerGroups = [
 export const labels = Object.fromEntries(explorerGroups.flatMap(([group, links]) =>
   links.map(([key, label, , heading = label]) => [key, { group, label: heading }])));
 
+export const isScheduleView = view => view === "sprints" || view === "calendar";
+
 export function workspaceView(key) {
   return Object.hasOwn(labels, key) ? key : "engineering-work";
 }

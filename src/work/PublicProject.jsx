@@ -10,7 +10,7 @@ import { Select, WorkDialog } from "./WorkEditor.jsx";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import { TicketList, TicketPriority, TicketStatus, TicketType } from "./WorkTickets.jsx";
 import { bugStatuses, bugsForQA, isBacklogItem, itemLabel, planningTypes, priorities, statuses, types } from "./workModel.js";
-import { labels } from "./workspaceViews.js";
+import { isScheduleView, labels } from "./workspaceViews.js";
 import "./work.css";
 import "./publicProject.css";
 
@@ -96,7 +96,8 @@ function PublishedWorkspace({ project, model }) {
   const [query, setQuery] = useSearchParams();
   const [search, setSearch] = useState("");
   const [priority, setPriority] = useState("");
-  const view = Object.hasOwn(labels, query.get("view")) ? query.get("view") : "overview";
+  const requestedView = query.get("view");
+  const view = Object.hasOwn(labels, requestedView) && !isScheduleView(requestedView) ? requestedView : "overview";
   const format = query.get("format") === "list" ? "list" : "board";
   const items = new Map(model.items.map(item => [item.id, item]));
   const selection = items.get(query.get("item"));
@@ -141,7 +142,7 @@ function PublishedWorkspace({ project, model }) {
   return <WorkspaceLayout mainLabel="Public demonstration work" preferenceScope={preferenceScope} workspaceLabel="Workspace explorer"
     navigation={onNavigate => <>
       <div className="sq-public-context"><LockKeyhole size={13} aria-hidden="true" />Read-only snapshot</div>
-      <ProjectExplorer view={view} setView={changeView} onNavigate={onNavigate} preferenceScope={preferenceScope} />
+      <ProjectExplorer view={view} setView={changeView} onNavigate={onNavigate} preferenceScope={preferenceScope} publicSnapshot />
     </>}>
     <div className="wm sq-public-workspace">
       {overview ? <ProjectOverview {...{ project, model }} edit={select} navigate={changeView} /> : <>

@@ -5,7 +5,7 @@ import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import { PortfolioExplorer } from "./ProjectExplorer.jsx";
 import ProjectDialog from "./ProjectDialog.jsx";
-import { labels, preferredFormat, ticketPath, ticketWorkspace, workspaceView } from "./workspaceViews.js";
+import { isScheduleView, labels, preferredFormat, ticketPath, ticketWorkspace, workspaceView } from "./workspaceViews.js";
 import { TicketList } from "./WorkTickets.jsx";
 import Kanban from "./Kanban.jsx";
 import ProjectOverview from "./ProjectOverview.jsx";
@@ -141,7 +141,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const board = work && format === "board";
   const defects = view === "bugs" || view === "qa-bugs";
   const backlog = view === "backlog";
-  const schedule = view === "sprints" || view === "calendar";
+  const schedule = isScheduleView(view);
   const planning = backlog || view === "tree";
   const shownType = backlog && planningTypes.has(itemType) ? "" : itemType;
   const shownDiscipline = planning ? discipline : "";

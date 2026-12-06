@@ -1,7 +1,7 @@
 import React, { useId } from "react";
 import { ChevronDown, ChevronRight, Folder, Settings2 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { explorerGroups } from "./workspaceViews.js";
+import { explorerGroups, isScheduleView } from "./workspaceViews.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 import ProjectIcon from "./ProjectIcon.jsx";
 
@@ -25,8 +25,9 @@ function ExplorerLink({ label, icon: Icon, active, href, onClick }) {
     : <button type="button" {...props}>{content}</button>;
 }
 
-function ProjectViews({ view, folders, onToggle, onNavigate, hrefFor, canManage, openSettings, portfolio }) {
-  const [project, ...disciplines] = explorerGroups;
+function ProjectViews({ view, folders, onToggle, onNavigate, hrefFor, canManage, openSettings, portfolio, publicSnapshot }) {
+  const [[project, entries], ...disciplines] = explorerGroups;
+  const projectLinks = publicSnapshot ? entries.filter(([key]) => !isScheduleView(key)) : entries;
   function links(entries) {
     return entries.map(([key, label, Icon]) =>
       <ExplorerLink key={key} label={label} icon={Icon} active={view === key}
@@ -40,7 +41,7 @@ function ProjectViews({ view, folders, onToggle, onNavigate, hrefFor, canManage,
     </ExplorerFolder>;
   }
   return <>
-    {portfolio ? links(project[1]) : folder(project)}
+    {portfolio ? links(projectLinks) : folder([project, projectLinks])}
     {disciplines.map(folder)}
     {canManage && <ExplorerLink label="Project Settings" icon={Settings2} active={view === "settings"}
       href={hrefFor?.("settings")} onClick={openSettings} />}
@@ -81,11 +82,11 @@ export function PortfolioExplorer({ projects, activeProjectId, view, hrefFor, on
   </div>;
 }
 
-export default function ProjectExplorer({ view, setView, onNavigate, preferenceScope }) {
+export default function ProjectExplorer({ view, setView, onNavigate, preferenceScope, publicSnapshot }) {
   const [closed, setClosed] = useWorkspacePreference("folders", {}, preferenceScope);
   const folders = Object.fromEntries(Object.entries(closed).map(([group, value]) => [group, !value]));
   return <nav aria-label="Project navigation" className="sq-project-nav">
-    <ProjectViews view={view} folders={folders} onToggle={(group, open) =>
+    <ProjectViews view={view} folders={folders} publicSnapshot={publicSnapshot} onToggle={(group, open) =>
       setClosed(previous => ({ ...previous, [group]: !open }))}
       onNavigate={key => { setView(key); onNavigate(); }} />
   </nav>;
