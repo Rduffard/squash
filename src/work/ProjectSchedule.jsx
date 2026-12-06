@@ -5,6 +5,7 @@ import { accessDenied, itemLabel, projectAccessLost, types } from "./workModel.j
 import "./projectSchedule.css";
 
 const emptyPlan = { sprints: [], assignments: {} };
+const closedSprintForm = { open: false, sprint: null, revision: null, reviewRequired: false };
 const sprintTicketTypes = new Set(["task", "subtask", "bug"]);
 const dayLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeZone: "UTC" });
 const shortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -48,7 +49,7 @@ function SprintForm({ sprint, busy, save, close }) {
 
 function Sprints({ plan, tickets, edit, busy, mutate, open }) {
   const [selection, setSelection] = useState("");
-  const [form, setForm] = useState(null);
+  const [form, setForm] = useState(closedSprintForm);
   const sprint = plan.sprints.find(entry => entry.id === selection) || plan.sprints[0];
   const sprintNames = Object.fromEntries(plan.sprints.map(entry => [entry.id, entry.name]));
   const members = sprint ? tickets.filter(ticket => plan.assignments[ticket.id] === sprint.id) : [];
@@ -62,7 +63,7 @@ function Sprints({ plan, tickets, edit, busy, mutate, open }) {
       return;
     }
     if (saved.value?.id) setSelection(saved.value.id);
-    setForm(null);
+    setForm(closedSprintForm);
   }
 
   return <div className="wm-schedule">
@@ -70,17 +71,18 @@ function Sprints({ plan, tickets, edit, busy, mutate, open }) {
     <div className="wm-actions">
       {sprint && <label>Sprint <select value={sprint.id} onChange={event => {
         setSelection(event.target.value);
-        setForm(null);
+        setForm(closedSprintForm);
       }}>
         {plan.sprints.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select></label>}
-      {edit && <button type="button" className="wm-primary" disabled={busy} onClick={() => setForm({})}>Add sprint</button>}
+      {edit && <button type="button" className="wm-primary" disabled={busy}
+        onClick={() => setForm({ ...closedSprintForm, open: true })}>Add sprint</button>}
       {edit && sprint && <button type="button" disabled={busy}
-        onClick={() => setForm({ sprint, revision: plan.revision })}>Edit sprint</button>}
+        onClick={() => setForm({ ...closedSprintForm, open: true, sprint, revision: plan.revision })}>Edit sprint</button>}
     </div>
-    {edit && form && !form.reviewRequired && <SprintForm key={form.sprint?.id || "new"} sprint={form.sprint}
-      busy={busy} save={saveSprint} close={() => setForm(null)} />}
-    {edit && form?.reviewRequired && <p role="status">Review the refreshed sprint before editing again.</p>}
+    {edit && form.open && (form.reviewRequired ? <p role="status">Review the refreshed sprint before editing again.</p> :
+      <SprintForm key={form.sprint?.id || "new"} sprint={form.sprint}
+        busy={busy} save={saveSprint} close={() => setForm(closedSprintForm)} />)}
     {!sprint ? <p>No sprints have been scheduled.</p> : <section className="wm-schedule-panel" aria-label={sprint.name}>
       <h2>{sprint.name}</h2>
       <p><DateText date={sprint.startDate} /> to <DateText date={sprint.endDate} /></p>
