@@ -25,7 +25,9 @@ jobs:
       DEPLOY_HOST: ${{ secrets.VM_HOST }}
       DEPLOY_USER: ${{ secrets.VM_USER }}
       DEPLOY_PATH: /var/www/squash
-      SQUASH_BACKEND_REVISION: ac0187d243e892f375c9b3344efbf37e31f59732
+      LEGACY_FIXTURE_REVISION: ac0187d243e892f375c9b3344efbf37e31f59732
+      IDENTITY_REVISION: 2d698fecf81f04dc6812502246ea7ad1476332e5
+      SQUASH_BACKEND_REVISION: 8bdc0a6e2d1cd25c8026ac5220bef87840e0cbb5
 
     steps:
       - name: Checkout repo
@@ -43,11 +45,11 @@ jobs:
       - name: Run lint
         run: npm run lint
 
-      - name: Checkout the backend used by this release
+      - name: Checkout the legacy compatibility fixture
         uses: actions/checkout@v4
         with:
           repository: Rduffard/crossworld_backend
-          ref: ${{ env.SQUASH_BACKEND_REVISION }}
+          ref: ${{ env.LEGACY_FIXTURE_REVISION }}
           path: .release-backend
           persist-credentials: false
 
@@ -57,27 +59,30 @@ jobs:
           bash .release-backend/.github/scripts/install-test-mongo.sh
           npx playwright install --with-deps chromium
 
-      - name: Verify the frontend and backend together
+      - name: Run the legacy compatibility regression
         env:
           SQUASH_BACKEND_DIR: .release-backend
         run: npm run test:browser
 
-      - name: Require the tested backend in production
+      - name: Require the qualified Squash and Identity revisions in production
         run: |
           for attempt in {1..80}; do
-            if curl -fsS --max-time 5 -D - -o /dev/null https://api.crossworldcreative.com/healthz |
-              tr -d '\r' | grep -Fix "x-crossworld-revision: $SQUASH_BACKEND_REVISION"; then
+            if curl -fsS --max-time 5 -D - -o /dev/null https://api.crossworldcreative.com/squash/projects/demos |
+              tr -d '\r' | grep -Fix "x-crossworld-revision: $SQUASH_BACKEND_REVISION" &&
+              curl -fsS --max-time 5 -D - -o /dev/null https://api.crossworldcreative.com/healthz |
+              tr -d '\r' | grep -Fix "x-crossworld-revision: $IDENTITY_REVISION"; then
               exit 0
             fi
             sleep 7
           done
-          echo "::error::The tested backend revision is not live."
+          echo "::error::The qualified Squash and Identity revisions are not both live."
           exit 1
 
       - name: Build app
         run: |
           npm run build
-          printf '{"frontend":"%s","testedBackend":"%s"}\n' "$GITHUB_SHA" "$SQUASH_BACKEND_REVISION" > dist/release.json
+          printf '{"frontend":"%s","testedBackend":"%s","identity":"%s"}\n' \
+            "$GITHUB_SHA" "$SQUASH_BACKEND_REVISION" "$IDENTITY_REVISION" > dist/release.json
 
       - name: Start SSH agent
         uses: webfactory/ssh-agent@v0.9.0
@@ -111,6 +116,6 @@ jobs:
       - name: Verify the hosted revision and public entry point
         run: |
           curl -fsS --retry 3 "https://squash.crossworldcreative.com/release.json?revision=$GITHUB_SHA" |
-            jq -e --arg frontend "$GITHUB_SHA" --arg backend "$SQUASH_BACKEND_REVISION" \
-              '.frontend == $frontend and .testedBackend == $backend'
+            jq -e --arg frontend "$GITHUB_SHA" --arg backend "$SQUASH_BACKEND_REVISION" --arg identity "$IDENTITY_REVISION" \
+              '.frontend == $frontend and .testedBackend == $backend and .identity == $identity'
           curl -fsS -o /dev/null https://squash.crossworldcreative.com/
