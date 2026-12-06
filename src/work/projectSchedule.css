@@ -1,0 +1,152 @@
+.wm-schedule {
+  display: grid;
+  gap: 1rem;
+  max-width: 60rem;
+  padding: 0.75rem 0;
+}
+
+.wm-schedule :is(h2, h3, p, ul) {
+  margin-block: 0;
+}
+
+.wm-schedule :is(select, input) {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.wm-schedule-form,
+.wm-schedule-panel {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--wm-border, #364052);
+  border-radius: 0.65rem;
+}
+
+.wm-schedule-panel .wm-schedule-form {
+  padding: 0;
+  border: 0;
+}
+
+.wm-schedule-form label {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 35rem;
+}
+
+.wm-schedule-form > button {
+  justify-self: start;
+}
+
+.wm-schedule-tickets,
+.wm-schedule-agenda {
+  display: grid;
+  gap: 0.45rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.wm-schedule-tickets > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.5rem;
+}
+
+.wm-schedule .wm-schedule-ticket {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding-inline: 0;
+  min-width: 0;
+  align-content: center;
+  min-height: 2.5rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+.wm-schedule-month {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.wm-schedule-month button {
+  min-block-size: 2.5rem;
+  min-inline-size: 2.5rem;
+}
+
+.wm-schedule-month h2 {
+  min-width: 7rem;
+  text-align: center;
+  font-size: clamp(1rem, 4vw, 1.4rem);
+}
+
+.wm-schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(0.2rem, 1vw, 0.45rem);
+}
+
+.wm-schedule-weekday {
+  text-align: center;
+  font-size: 0.78rem;
+}
+
+.wm-schedule-grid button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.2rem;
+  min-block-size: 2.75rem;
+  min-inline-size: 0;
+  padding: 0.2rem;
+}
+
+.wm-schedule-grid button[aria-pressed="true"] {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.wm-schedule-grid button[aria-current="date"] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.wm-schedule-count {
+  min-width: 1rem;
+  border-radius: 1em;
+  background: color-mix(in srgb, currentColor 19%, transparent);
+  font-size: 0.72rem;
+}
+
+.wm-schedule-agenda > li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 0.65rem;
+  padding-block: 0.65rem;
+  border-block-start: 1px solid var(--wm-border, #364052);
+}
+
+.wm-schedule-agenda small,
+.wm-schedule-agenda strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .wm-schedule-agenda > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wm-schedule-panel,
+  .wm-schedule-form {
+    padding: 0.65rem;
+  }
+}

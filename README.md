@@ -15,6 +15,7 @@ React, Vite and React Router use the existing Squash API. The signed-in applicat
 | `/projects` | Project directory with active and archived lists |
 | `/projects/:slug` | Project overview |
 | `/projects/:slug/backlog` and `/projects/:slug/tree` | Backlog and Work Tree |
+| `/projects/:slug/sprints` and `/projects/:slug/calendar` | Sprint planning and the project calendar |
 | `/projects/:slug/engineering/board`, `/engineering/list`, `/engineering/bugs` (after the project path) | Engineering work and bugs |
 | `/projects/:slug/qa/board`, `/qa/list`, `/qa/validations` (after the project path) | QA work and bug validations |
 | `/projects/:slug/tickets/:number` | Shareable ticket drawer |
@@ -30,6 +31,8 @@ Project owners can move active work up or down within its existing Backlog prior
 The ticket types are Release, Milestone, Objective, Task, Subtask and Bug. New releases are top-level. Milestones may be top-level or belong to a release. Objectives group work, Tasks can contain Tasks and Bugs, and Subtasks require a Task or Bug parent. The package exports the shared Work Management component and authenticated API client for integrations.
 
 Add a release in the Work Tree and enter a version and optional codename. Set a due date for a scheduled release. A release on scope completion can stay undated. Move unfinished work to a later release by editing its parent. After verification of scope and criteria, record actual delivery with evidence from the release drawer. The History tab keeps the scope and evidence used at delivery.
+
+In Sprints, project owners can create date ranges and assign Tasks, Subtasks, and Bugs. Each ticket may belong to one sprint. Select the next sprint and add a ticket to carry it forward. The ticket keeps its existing Work Tree parent, release scope, and history. Calendar shows ticket deadlines and start dates, dated milestones and releases, recorded release delivery, and sprint ranges with links to scheduled tickets. Choose a day to narrow the agenda or show the full month.
 
 ## Local development and release
 

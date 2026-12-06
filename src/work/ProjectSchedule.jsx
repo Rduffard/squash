@@ -1,0 +1,233 @@
+import { useCallback, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import useVisibleRefresh from "../hooks/useVisibleRefresh.js";
+import { accessDenied, itemLabel, projectAccessLost, types } from "./workModel.js";
+import "./projectSchedule.css";
+
+const emptyPlan = { sprints: [], assignments: {} };
+const sprintTicketTypes = new Set(["task", "subtask", "bug"]);
+const dayLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeZone: "UTC" });
+const shortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
+const weekdayLabel = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
+const dateKey = date => date.toISOString().slice(0, 10);
+const readDate = value => new Date(value + "T00:00:00Z");
+const todayKey = () => {
+  const today = new Date();
+  return dateKey(new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())));
+};
+const isDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(readDate(value).getTime()) && dateKey(readDate(value)) === value;
+
+function DateText({ date }) {
+  return <time dateTime={date}>{shortDate.format(readDate(date))}</time>;
+}
+
+function TicketButton({ item, open }) {
+  return <button type="button" className="wm-schedule-ticket" onClick={() => open(item)}>{itemLabel(item)}</button>;
+}
+
+function SprintForm({ sprint, busy, save, close }) {
+  const [startDate, setStartDate] = useState(sprint?.startDate || "");
+  return <form className="wm-schedule-form" onSubmit={event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void save({ name: data.get("name").trim(), startDate: data.get("startDate"), endDate: data.get("endDate") });
+  }}>
+    <h3>{sprint ? "Edit sprint" : "Add sprint"}</h3>
+    <label>Sprint name<input name="name" defaultValue={sprint?.name} required minLength={2} maxLength={120} /></label>
+    <label>Start date<input name="startDate" type="date" required value={startDate}
+      onChange={event => setStartDate(event.target.value)} /></label>
+    <label>End date<input name="endDate" type="date" required defaultValue={sprint?.endDate} min={startDate || undefined} /></label>
+    <div className="wm-actions">
+      <button type="submit" className="wm-primary" disabled={busy}>Save sprint</button>
+      <button type="button" onClick={close} disabled={busy}>Cancel</button>
+    </div>
+  </form>;
+}
+
+function Sprints({ plan, tickets, edit, busy, mutate, open }) {
+  const [selection, setSelection] = useState("");
+  const [form, setForm] = useState(null);
+  const sprint = plan.sprints.find(entry => entry.id === selection) || plan.sprints[0];
+  const sprintNames = Object.fromEntries(plan.sprints.map(entry => [entry.id, entry.name]));
+  const members = sprint ? tickets.filter(ticket => plan.assignments[ticket.id] === sprint.id) : [];
+  const candidates = sprint ? tickets.filter(ticket => plan.assignments[ticket.id] !== sprint.id) : [];
+
+  async function saveSprint(values) {
+    const saved = await mutate(form.sprint ? "/" + form.sprint.id : "", form.sprint ? "PATCH" : "POST",
+      values, form.sprint ? form.revision : plan.revision);
+    if (!saved.ok) {
+      if (saved.conflict) setForm({ ...form, reviewRequired: true });
+      return;
+    }
+    if (saved.value?.id) setSelection(saved.value.id);
+    setForm(null);
+  }
+
+  return <div className="wm-schedule">
+    <p>Schedule work in timeboxed sprints. Moving a ticket between sprints leaves its parent and release scope in place.</p>
+    <div className="wm-actions">
+      {sprint && <label>Sprint <select value={sprint.id} onChange={event => {
+        setSelection(event.target.value);
+        setForm(null);
+      }}>
+        {plan.sprints.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+      </select></label>}
+      {edit && <button type="button" className="wm-primary" disabled={busy} onClick={() => setForm({})}>Add sprint</button>}
+      {edit && sprint && <button type="button" disabled={busy}
+        onClick={() => setForm({ sprint, revision: plan.revision })}>Edit sprint</button>}
+    </div>
+    {edit && form && !form.reviewRequired && <SprintForm key={form.sprint?.id || "new"} sprint={form.sprint}
+      busy={busy} save={saveSprint} close={() => setForm(null)} />}
+    {edit && form?.reviewRequired && <p role="status">Review the refreshed sprint before editing again.</p>}
+    {!sprint ? <p>No sprints have been scheduled.</p> : <section className="wm-schedule-panel" aria-label={sprint.name}>
+      <h2>{sprint.name}</h2>
+      <p><DateText date={sprint.startDate} /> to <DateText date={sprint.endDate} /></p>
+      <h3>Sprint tickets</h3>
+      {members.length ? <ul className="wm-schedule-tickets">{members.map(item => <li key={item.id}>
+        <TicketButton {...{ item, open }} />
+        {edit && <button type="button" disabled={busy} aria-label={"Remove " + itemLabel(item) + " from sprint"}
+          onClick={() => void mutate("/assignments/" + item.id, "PUT", { sprintId: null })}>Remove</button>}
+      </li>)}</ul> : <p>No tickets are assigned to this sprint.</p>}
+      {edit && candidates.length > 0 && <form key={sprint.id} className="wm-schedule-form" onSubmit={event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void mutate("/assignments/" + data.get("ticket"), "PUT", { sprintId: sprint.id });
+      }}>
+        <label>Add or move ticket<select name="ticket" required defaultValue="">
+          <option value="" disabled>Choose a ticket</option>
+          {candidates.map(item => <option key={item.id} value={item.id}>{itemLabel(item)}
+            {plan.assignments[item.id] && " (" + sprintNames[plan.assignments[item.id]] + ")"}</option>)}
+        </select></label>
+        <button type="submit" className="wm-primary" disabled={busy}>Add to sprint</button>
+      </form>}
+    </section>}
+  </div>;
+}
+
+function calendarEvents(items, plan, tickets) {
+  return [
+    ...items.flatMap(item => [
+      [item.startDate, types[item.type] + " starts", "start"],
+      [item.dueDate, ["milestone", "release"].includes(item.type) ? types[item.type] + " due" : "Deadline", "due"],
+      [item.releaseDelivery?.at?.slice(0, 10), "Release delivered", "delivered"],
+    ].filter(([date]) => isDate(date)).map(([date, label, kind]) =>
+      ({ id: item.id + ":" + kind, start: date, end: date, label, item }))),
+    ...plan.sprints.map(sprint => ({
+      id: sprint.id, start: sprint.startDate, end: sprint.endDate, label: "Sprint", sprint,
+      tickets: tickets.filter(item => plan.assignments[item.id] === sprint.id),
+    })),
+  ].sort((a, b) => a.start.localeCompare(b.start) || a.label.localeCompare(b.label));
+}
+
+function Calendar({ items, plan, tickets, open }) {
+  const today = todayKey();
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [day, setDay] = useState(null);
+  const monthStart = readDate(month + "-01");
+  const nextStart = new Date(monthStart);
+  nextStart.setUTCMonth(nextStart.getUTCMonth() + 1);
+  const nextMonth = dateKey(nextStart);
+  const dates = new Date(nextStart.getTime() - 86_400_000).getUTCDate();
+  const offset = (monthStart.getUTCDay() + 6) % 7;
+  const events = calendarEvents(items, plan, tickets)
+    .filter(event => event.end >= month + "-01" && event.start < nextMonth);
+  const onDate = (event, date) => event.start <= date && event.end >= date;
+  const agenda = day ? events.filter(event => onDate(event, day)) : events;
+  function changeMonth(step) {
+    monthStart.setUTCMonth(monthStart.getUTCMonth() + step);
+    setMonth(dateKey(monthStart).slice(0, 7));
+    setDay(null);
+  }
+  return <div className="wm-schedule">
+    <div className="wm-schedule-month">
+      <button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
+      <h2 aria-live="polite">{monthLabel.format(monthStart)}</h2>
+      <button type="button" aria-label="Next month" onClick={() => changeMonth(1)}><ChevronRight size={18} aria-hidden="true" /></button>
+      <button type="button" onClick={() => { setMonth(today.slice(0, 7)); setDay(today); }}>Today</button>
+    </div>
+    <div className="wm-schedule-grid" role="group" aria-label="Calendar days">
+      {Array.from({ length: 7 }, (_, index) => <span key={"weekday-" + index} className="wm-schedule-weekday">
+        {weekdayLabel.format(readDate("2024-01-0" + (index + 1)))}
+      </span>)}
+      {Array.from({ length: offset }, (_, index) => <span key={"offset-" + index} aria-hidden="true" />)}
+      {Array.from({ length: dates }, (_, index) => {
+        const date = month + "-" + String(index + 1).padStart(2, "0");
+        const count = events.filter(event => onDate(event, date)).length;
+        return <button key={date} type="button" aria-pressed={day === date} aria-current={date === today ? "date" : undefined}
+          aria-label={dayLabel.format(readDate(date)) + (count ? ", " + count + (count === 1 ? " event" : " events") : "")}
+          onClick={() => setDay(day === date ? null : date)}>
+          {index + 1}{count > 0 && <span className="wm-schedule-count" aria-hidden="true">{count}</span>}
+        </button>;
+      })}
+    </div>
+    <section className="wm-schedule-panel" aria-label="Calendar agenda">
+      <div className="wm-actions">
+        <h3>{day ? "Agenda for " + dayLabel.format(readDate(day)) : "Month agenda"}</h3>
+        {day && <button type="button" onClick={() => setDay(null)}>Show full month</button>}
+      </div>
+      {agenda.length ? <ul className="wm-schedule-agenda">{agenda.map(event => <li key={event.id}>
+        <div className="wm-schedule-date"><DateText date={event.start} />
+          {event.end !== event.start && <> to <DateText date={event.end} /></>}</div>
+        <div>
+          <small>{event.label}</small>
+          {event.item ? <TicketButton item={event.item} open={open} /> : <>
+            <strong>{event.sprint.name}</strong>
+            {event.tickets.length > 0 && <ul>{event.tickets.map(item => <li key={item.id}><TicketButton {...{ item, open }} /></li>)}</ul>}
+          </>}
+        </div>
+      </li>)}</ul> : <p>No scheduled events {day ? "for this day." : "in this month."}</p>}
+    </section>
+  </div>;
+}
+
+export default function ProjectSchedule({ api, project, model, view, refresh, open, onUnavailable, onChanged }) {
+  const enabled = model.supportsSprintPlanning === true;
+  const endpoint = "/squash/projects/" + project._id + "/sprints";
+  const [plan, setPlan] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async signal => {
+    try {
+      const result = await api(endpoint, { signal });
+      if (signal.aborted) return;
+      setPlan(previous => !previous || result.revision >= previous.revision ? result : previous);
+      setLoadError("");
+    } catch (failure) {
+      if (signal.aborted) return;
+      if (accessDenied(failure)) onUnavailable();
+      else setLoadError(failure.message);
+    }
+  }, [api, endpoint, onUnavailable]);
+  useVisibleRefresh(load, 15_000, enabled, refresh);
+
+  async function mutate(path, method, body, revision = plan.revision) {
+    setBusy(true);
+    setSaveError("");
+    try {
+      const value = await api(endpoint + path, { method, body: { ...body, revision } });
+      return { ok: true, value };
+    } catch (failure) {
+      if (projectAccessLost(failure)) onUnavailable();
+      else setSaveError(failure.message);
+      return { ok: false, conflict: failure.status === 409 };
+    } finally {
+      await load(new AbortController().signal);
+      onChanged();
+      setBusy(false);
+    }
+  }
+
+  const items = model.items.filter(item => !item.archivedAt);
+  const tickets = items.filter(item => sprintTicketTypes.has(item.type)).sort((a, b) => a.number - b.number);
+  if (view === "sprints" && !enabled) return <p className="wm-empty" role="status">Sprint planning is unavailable.</p>;
+  return <>
+    {loadError && <p className="wm-error" role="alert">{loadError}</p>}
+    {saveError && <p className="wm-error" role="alert">{saveError}</p>}
+    {enabled && !plan && !loadError && <p className="wm-empty" role="status">Loading sprint plan…</p>}
+    {view === "calendar" ? <Calendar {...{ items, tickets, open }} plan={enabled ? plan || emptyPlan : emptyPlan} /> :
+      plan && <Sprints {...{ plan, tickets, open, mutate, busy }} edit={model.role === "owner" && !project.archivedAt && !loadError} />}
+  </>;
+}

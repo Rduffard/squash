@@ -60,7 +60,7 @@ function WorkHistory({ detail, people, items }) {
     title: "Title", description: "Description", type: "Type", status: "Status",
     priority: "Priority", assigneeId: "Assignee", parentId: "Parent",
     prerequisiteIds: "Prerequisites", labels: "Labels", criteria: "Acceptance criteria",
-    estimate: "Estimate", startDate: "Start date", dueDate: "Due date",
+    estimate: "Estimate", startDate: "Start date", dueDate: "Due date", sprintId: "Sprint",
   };
   return <ol className="wm-history">
     {[...detail.activity].reverse().map((entry, index) =>
@@ -70,6 +70,7 @@ function WorkHistory({ detail, people, items }) {
           commented: "added a comment", attached: "added an attachment",
           backlog_ranked: "moved this ticket from position " + entry.from + " to " + entry.to + " in its priority group",
           release_delivered: "recorded delivery of " + entry.version,
+          sprint_assignment_changed: "changed this ticket’s sprint",
           revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
           cloned: "cloned a work item", archived: "archived this item", restored: "restored this item",
           workflow_qa_passed: "recorded a passing QA assignment",
