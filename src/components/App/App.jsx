@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Link, Navigate, Route, Routes, useMatch } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useMatch, useNavigate } from "react-router-dom";
 import PublicDemo from "../PublicEntry/PublicDemo.jsx";
 import DashboardHome from "../../pages/Dashboard/DashboardHome/DashboardHome.jsx";
 import DashboardLayout from "../../pages/Dashboard/DashboardLayout/DashboardLayout.jsx";
@@ -17,12 +17,14 @@ import WorkPage from "../../work/WorkPage.jsx";
 import { workApi } from "../../work/api.js";
 import { accessDenied } from "../../work/workModel.js";
 import ProtectedRoute from "../ProtectedRoute/ProtectedRoute.jsx";
+import "../../styles/entry.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
 const emptyProjects = [];
 
 function App() {
-  const { accountId, getToken, isLoading } = useAuth();
+  const { accountId, getToken, isLoading, logout } = useAuth();
+  const navigate = useNavigate();
   const api = useMemo(() => workApi(API_BASE, getToken), [getToken]);
   const onDashboard = Boolean(useMatch({ path: "/dashboard", end: true }));
   const onProjects = Boolean(useMatch("/projects/*"));
@@ -120,8 +122,12 @@ function App() {
       <Route element={current?.admissionRequired ? <main className="sq-entry">
         <section className="sq-entry-card">
           <h1>Squash workspace access</h1>
-          <p>{catalogError}</p>
+          <p role="status">{catalogError}</p>
           <Link to="/public/demo">Explore the public demo</Link>
+          <button type="button" className="sq-entry-primary" onClick={() => {
+            void logout();
+            navigate("/login", { replace: true });
+          }}>Sign out to switch accounts</button>
         </section>
       </main> : <DashboardLayout key={accountId} projects={projects} onCreateProject={openCreate}>
         {creationAccount && creationAccount === accountId && <ProjectDialog api={api} onCreated={syncProject} onClose={closeCreate} />}

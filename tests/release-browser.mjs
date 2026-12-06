@@ -1193,7 +1193,7 @@ try {
     const publicRelease = await addTicket({ title: "Sample delivery release", type: "release" });
     const publicMilestone = await addTicket({ title: "Sample delivery milestone", type: "milestone", parentId: publicRelease.id });
     const publicTesting = await addTicket({
-      title: "Verify the new-account walkthrough", discipline: "qa", status: "done", parentId: publicMilestone.id,
+      title: "Verify the new-account walkthrough", discipline: "qa", status: "ready", parentId: publicMilestone.id,
     });
     let publicBug = await addTicket({
       title: "Validate published ticket grouping",
@@ -1343,6 +1343,10 @@ try {
       await visitor.getByRole("link", { name: "Explore the public demo", exact: true }).click();
       await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
       assert.ok(await fitsViewport());
+      await visitor.goto(origin + "/dashboard");
+      await visitor.getByRole("button", { name: "Sign out to switch accounts" }).click();
+      await visitor.waitForURL(origin + "/login");
+      await visitor.getByLabel("Email").waitFor();
     } finally {
       if (admission === undefined) delete process.env.SQUASH_ADMISSION_ACCOUNT_IDS;
       else process.env.SQUASH_ADMISSION_ACCOUNT_IDS = admission;
