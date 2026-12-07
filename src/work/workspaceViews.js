@@ -1,9 +1,10 @@
-import { Bug, CalendarDays, ClipboardCheck, Columns3, GitBranch, LayoutDashboard, ListFilter, Timer } from "lucide-react";
+import { Bug, CalendarDays, ClipboardCheck, Columns3, GitBranch, LayoutDashboard, ListFilter, Settings2, Timer } from "lucide-react";
 import { bugsForQA, planningTypes } from "./workModel.js";
 
 export const explorerGroups = [
   ["Project", [
     ["overview", "Overview", LayoutDashboard],
+    ["management", "Management", Settings2],
     ["backlog", "Backlog", ListFilter],
     ["sprints", "Sprints", Timer],
     ["calendar", "Calendar", CalendarDays],
@@ -30,6 +31,7 @@ export function workspaceView(key) {
 
 const workspacePaths = {
   overview: "",
+  management: "/management",
   backlog: "/backlog",
   sprints: "/sprints",
   calendar: "/calendar",

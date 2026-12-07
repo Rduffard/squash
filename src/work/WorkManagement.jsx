@@ -9,6 +9,7 @@ import { isScheduleView, labels, preferredFormat, ticketPath, ticketWorkspace, w
 import { TicketList } from "./WorkTickets.jsx";
 import Kanban from "./Kanban.jsx";
 import ProjectOverview from "./ProjectOverview.jsx";
+import ProjectManagement from "./ProjectManagement.jsx";
 import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
 import DefectWorkspace from "./DefectWorkspace.jsx";
 import ProjectSchedule from "./ProjectSchedule.jsx";
@@ -218,6 +219,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     : <p className="wm-empty" role="status">Project settings are unavailable for your role.</p>;
 
   const overview = view === "overview";
+  const management = view === "management";
   const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
@@ -243,7 +245,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         {project.archivedAt && <span className="wm-archived" role="status">Archived project</span>}
         <button type="button" title="Refresh" aria-label="Refresh" className="wm-icon-action"
           onClick={() => { setError(""); refreshData(); }}><RotateCw size={16} aria-hidden="true" /></button>
-        {create && !overview && !schedule && <button type="button" className="wm-primary wm-add-item" aria-label="+ New item" onClick={() => create({})}>
+        {create && !overview && !management && !schedule && <button type="button" className="wm-primary wm-add-item" aria-label="+ New item" onClick={() => create({})}>
           <span aria-hidden="true">+</span> New item
         </button>}
       </div>
@@ -264,7 +266,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     </div>}
     {!selection && snapshot && snapshot.actorId === model.actorId && !offer && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {recoveryError && <p role="alert">{recoveryError}</p>}
-    {!overview && !defects && !schedule && <div className="wm-filters">
+    {!overview && !management && !defects && !schedule && <div className="wm-filters">
       <label className="wm-search"><Search aria-hidden="true" size={15} /><input type="search" placeholder="Search work…" aria-label="Search work" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <button type="button" className="wm-filter-trigger" aria-expanded={showFilters} aria-controls={filtersId}
         onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={15} aria-hidden="true" />Filters{filterCount > 0 && " (" + filterCount + ")"}</button>
@@ -290,7 +292,8 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         onClick={() => dismissMutation(key)}>Dismiss</button></p>)}
     {schedule ? <ProjectSchedule {...{ api, project, model, view, refresh }} open={open}
       onUnavailable={closeUnavailable} onChanged={refreshData} /> :
-      overview ? <ProjectOverview {...{ project, model }} edit={open} navigate={setView} /> : board ?
+      overview ? <ProjectOverview {...{ project, model }} edit={open} navigate={setView} /> : management ?
+      <ProjectManagement {...{ model, people }} open={open} navigate={setView} /> : board ?
       <Kanban key={view} {...{ visible, items, people, change, create, qa, filtered, busy }} edit={open}
         selectedId={selection?.id || lastSelectedId} canAssign={model.role === "owner"}
         canEdit={item => !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} allowDrop={!busy && canCreate} /> :
