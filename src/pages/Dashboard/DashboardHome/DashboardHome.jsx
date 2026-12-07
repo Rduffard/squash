@@ -131,6 +131,10 @@ export function MyWork({ projects, graphs, actorId, loading, refreshing, loadErr
   const deadlines = related.filter(({ item }) => item.dueDate)
     .sort((a, b) => a.item.dueDate.localeCompare(b.item.dueDate) || comparePriority(a, b));
   const today = new Intl.DateTimeFormat("sv-SE").format(new Date());
+  const dueNow = deadlines.filter(({ item }) => item.dueDate <= today).length;
+  const [showAttention, setShowAttention] = useState(false);
+  const attentionId = useId();
+  const needsAttention = related.filter(({ item }) => blockedState(item) || item.dueDate && item.dueDate <= today);
   const pending = loading || refreshing;
   const missing = loaded.length !== active.length;
   const emptyStatus = pending ? "Loading project work…" : missing ? "Some project work is unavailable." : "";
@@ -145,7 +149,22 @@ export function MyWork({ projects, graphs, actorId, loading, refreshing, loadErr
   }
 
   return <section className="dashboard">
-    <header className="dashboard__page-header"><h1>My Work</h1></header>
+    <header className="dashboard__page-header">
+      <h1>My Work</h1>
+      <button type="button" className="dashboard__action" aria-expanded={showAttention} aria-controls={attentionId}
+        onClick={() => setShowAttention(value => !value)}>
+        <CircleAlert size={16} aria-hidden="true" /> Notifications{needsAttention.length > 0 && " (" + needsAttention.length + ")"}
+      </button>
+    </header>
+    <div id={attentionId} hidden={!showAttention}>
+      <DashboardPanel title="Needs attention" icon={CircleAlert}>
+        <p role="status">{blocked.length} blocked or waiting · {dueNow} due today or overdue</p>
+        <DashboardList entries={needsAttention} empty="No urgent work notifications." label="work notifications"
+          render={entry => <WorkRow key={keyFor(entry)} entry={entry} tone="attention"
+            badge={blockedState(entry.item) || (entry.item.dueDate < today ? "Overdue" : "Due today")}
+            time={entry.item.dueDate && <WorkDeadline due={entry.item.dueDate} />} />} />
+      </DashboardPanel>
+    </div>
     {loadError && <p className="dashboard__error" role="status">{loadError}</p>}
     {accessChanged && <p className="dashboard__coverage" role="status">One or more projects are no longer available in My Work.</p>}
     {loading && !projects.length ? <p className="dashboard__blank" role="status">Loading your projects…</p> :

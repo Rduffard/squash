@@ -60,7 +60,7 @@ function WorkHistory({ detail, people, items }) {
     title: "Title", description: "Description", type: "Type", status: "Status",
     priority: "Priority", assigneeId: "Assignee", parentId: "Parent",
     prerequisiteIds: "Prerequisites", labels: "Labels", criteria: "Acceptance criteria",
-    estimate: "Estimate", startDate: "Start date", dueDate: "Due date", sprintId: "Sprint",
+    estimate: "Estimate", actualMinutes: "Time spent", startDate: "Start date", dueDate: "Due date", sprintId: "Sprint",
   };
   return <ol className="wm-history">
     {[...detail.activity].reverse().map((entry, index) =>
@@ -313,6 +313,11 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
     run(async () => {
       if (validatingRecovered) await validateRecovery();
       const payload = { ...draft, labels: [...new Set(labels.split(",").map(s => s.trim()).filter(Boolean))] };
+      delete payload.actualMinutes;
+      const canRecordTime = model.supportsTimeCapture && id &&
+        (model.role === "owner" || selection.assigneeId === model.actorId);
+      if (canRecordTime && draft.actualMinutes !== undefined &&
+          (selection.actualMinutes ?? null) !== draft.actualMinutes) payload.actualMinutes = draft.actualMinutes;
       if (!model.supportsReleasePlanning || draft.type !== "release") {
         for (const key of ["releaseVersion", "releaseCodename", "releaseMode"]) delete payload[key];
       } else if (draft.releaseVersion || current?.releaseVersion || draft.releaseCodename) {
@@ -330,7 +335,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       if (qaBug) {
         if (draft.status === selection.status) delete payload.status;
         for (const key of Object.keys(payload)) {
-          if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason"].includes(key)) delete payload[key];
+          if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "actualMinutes"].includes(key)) delete payload[key];
         }
       }
       if (!id) {
@@ -536,6 +541,11 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             onChange={event => field("dueDate", event.target.value || null)} /></label>}
           <label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
             onChange={event => field("estimate", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>
+          {model.supportsTimeCapture && id && !planningTypes.has(draft.type) &&
+            (model.role === "owner" || selection.assigneeId === model.actorId) &&
+            <label>Time spent (minutes)<input type="number" min="1" max="1000000" step="1"
+              value={(draft.actualMinutes === undefined ? selection.actualMinutes : draft.actualMinutes) ?? ""}
+              onChange={event => field("actualMinutes", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>}
           <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
         </DetailsGroup>
         <DetailsGroup title="Dependencies" count={draft.prerequisiteIds.length + dependents.length || undefined}>
@@ -600,6 +610,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             {parent && <div><dt>Parent</dt><dd>{relatedLink(parent)}</dd></div>}
             {displayed.startDate && <div><dt>Start date</dt><dd>{displayed.startDate}</dd></div>}
             {displayed.dueDate && <div><dt>Due date</dt><dd>{displayed.dueDate}</dd></div>}
+            {displayed.actualMinutes != null && <div><dt>Time spent</dt><dd>{displayed.actualMinutes} minutes</dd></div>}
             {displayed.estimate != null && <div><dt>Estimate</dt><dd>{displayed.estimate} points</dd></div>}
             {displayed.labels?.length > 0 && <div><dt>Labels</dt><dd>{displayed.labels.join(", ")}</dd></div>}
             {bug && displayed.severity && <div><dt>Severity</dt><dd>{severity[displayed.severity]}</dd></div>}
