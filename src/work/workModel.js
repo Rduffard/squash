@@ -25,7 +25,7 @@ export const types = {
   milestone: "Milestone", release: "Release", objective: "Objective",
   task: "Task", subtask: "Subtask", bug: "Bug",
 };
-export const priorities = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
+export const priorities = { p5: "P5 Consideration", p4: "P4 Deferred", low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 export const parentTypes = {
   milestone: ["release"], release: [], objective: ["milestone", "release"],
   task: ["milestone", "release", "objective", "task"], bug: ["milestone", "release", "objective", "task"],

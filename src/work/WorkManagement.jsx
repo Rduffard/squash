@@ -277,6 +277,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => changeFilter("showArchived", event.target.checked)} />Archived</label>
         {filtered && <button className="wm-clear" type="button" onClick={() => applyFilters(readWorkQuery())}>Clear filters</button>}
         {model.actorId && <SavedWorkQueries key={`${model.actorId}:${projectId}:${view}`}
+          api={api} endpoint={`/squash/projects/${projectId}/saved-queries`} view={view}
           storageKey={`squash:work-queries:${model.actorId}:${projectId}:${view}`} filters={filters} onApply={applyFilters} />}
       </div>
     </div>}

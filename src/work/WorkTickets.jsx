@@ -8,7 +8,7 @@ const typeIcons = {
   release: Package, milestone: Flag,
 };
 
-const priorityIcons = { critical: ChevronsUp, high: ArrowUp, medium: Equal, low: ArrowDown };
+const priorityIcons = { p5: ArrowDown, p4: ArrowDown, critical: ChevronsUp, high: ArrowUp, medium: Equal, low: ArrowDown };
 
 export function TicketType({ item }) {
   const Icon = typeIcons[item.type] || CircleDot;
