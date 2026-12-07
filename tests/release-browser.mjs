@@ -619,6 +619,7 @@ try {
   await page.goto(selectedPath);
   await page.getByRole("button", { name: "List", exact: true }).click();
   const engineeringList = page.getByRole("table");
+  await engineeringList.waitFor();
   const typeFilter = page.getByRole("combobox", { name: "Filter by type", exact: true });
   await typeFilter.selectOption("task");
   const taskRow = engineeringList.getByRole("row").filter({

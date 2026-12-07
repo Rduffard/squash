@@ -8,7 +8,7 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
   const location = useLocation();
   const navigate = useNavigate();
   const draftState = useOutletContext();
-  const pendingFilter = useRef(null);
+  const pendingWorkspace = useRef(null);
   const destination = projectDestination(location.pathname);
 
   if (!destination) return <div className="wm wm-empty" role="status">
@@ -24,15 +24,27 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
   const historyDepth = ticketNumber && workspace &&
     Number.isSafeInteger(location.state.depth) ? location.state.depth : 0;
 
+  function workspaceLocation() {
+    return pendingWorkspace.current?.key === location.key ? pendingWorkspace.current.destination :
+      { pathname: location.pathname, search: workspaceSearch, hash: location.hash };
+  }
+
+  function navigateWorkspace(destination, settings = {}) {
+    pendingWorkspace.current = { key: location.key, destination };
+    navigate(destination, { preventScrollReset: true, ...settings });
+  }
+
   function changeView(next) {
     const path = projectPath(slug, next);
-    if (path !== location.pathname) navigate(path, { preventScrollReset: true });
+    if (path !== workspaceLocation().pathname) navigateWorkspace({ pathname: path });
   }
 
   function changeFormat(next) {
-    if (next === format) return;
+    const current = workspaceLocation();
+    const path = projectPath(slug, view, next);
+    if (path === current.pathname) return;
     rememberFormat(view, next);
-    navigate({ pathname: projectPath(slug, view, next), search: location.search }, { preventScrollReset: true });
+    navigateWorkspace({ ...current, pathname: path });
   }
 
   function openTicket(item, section, baseView, baseFormat) {
@@ -52,11 +64,15 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
   }
 
   function changeFilters(filters, merge = false) {
-    const current = pendingFilter.current?.key === location.key ? pendingFilter.current.search : workspaceSearch;
-    const search = writeWorkQuery(merge ? { ...readWorkQuery(current), ...filters } : filters, current);
-    pendingFilter.current = { key: location.key, search };
-    if (ticketNumber) navigate(location, { replace: true, state: { ...location.state, workspaceSearch: search }, preventScrollReset: true });
-    else navigate({ pathname: location.pathname, search, hash: location.hash }, { replace: true, preventScrollReset: true });
+    const current = workspaceLocation();
+    const search = writeWorkQuery(merge ? { ...readWorkQuery(current.search), ...filters } : filters, current.search);
+    if (ticketNumber) {
+      pendingWorkspace.current = { key: location.key, destination: { ...current, search } };
+      navigate(location, { replace: true, state: { ...location.state, workspaceSearch: search }, preventScrollReset: true });
+    } else {
+      // Replacing an in-flight mode change would drop its history entry.
+      navigateWorkspace({ ...current, search }, { replace: current.pathname === location.pathname });
+    }
   }
 
   function updateProject(updated) {
