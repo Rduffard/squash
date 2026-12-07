@@ -13,6 +13,8 @@ import ProjectManagement from "./ProjectManagement.jsx";
 import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
 import DefectWorkspace from "./DefectWorkspace.jsx";
 import ProjectSchedule from "./ProjectSchedule.jsx";
+import SavedWorkQueries from "./SavedWorkQueries.jsx";
+import { matchesWorkQuery, readWorkQuery } from "./workQuery.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 import useVisibleRefresh from "../hooks/useVisibleRefresh.js";
 import "./work.css";
@@ -22,7 +24,7 @@ const defectType = { bug: types.bug };
 const squashOrigin = "https://squash.crossworldcreative.com";
 
 function ProjectWorkspace({ api, project, view: workspaceView, setView, format: workspaceFormat, setFormat, onUpdated, onDeleted, snapshot, keepDraft, onUnavailable,
-  ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, navigationKey, projectUrlOrigin }) {
+  ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, navigationKey, projectUrlOrigin, filterSearch, onFilterChange }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
   const checkpoint = useCallback((value, ticketId) => keepDraft(projectId, value, ticketId), [keepDraft, projectId]);
@@ -30,15 +32,16 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const [model, setModel] = useState(null);
   const [mutationErrors, setMutationErrors] = useState({});
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const filtersId = useId();
-  const [priority, setPriority] = useState("");
-  const [assignee, setAssignee] = useState("");
-  const [readiness, setReadiness] = useState("");
-  const [itemType, setItemType] = useState("");
-  const [discipline, setDiscipline] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
+  const [embeddedFilters, setEmbeddedFilters] = useState(readWorkQuery);
+  const filters = onFilterChange ? readWorkQuery(filterSearch) : embeddedFilters;
+  const { search, priority, assignee, readiness, itemType, discipline, showArchived } = filters;
+  const applyFilters = onFilterChange || setEmbeddedFilters;
+  function changeFilter(key, value) {
+    if (onFilterChange) onFilterChange({ [key]: value }, true);
+    else setEmbeddedFilters(previous => ({ ...previous, [key]: value }));
+  }
   const [newSelection, setNewSelection] = useState(null);
   const [lastSelectedId, setLastSelectedId] = useState(null);
   const [recovery, setRecovery] = useState(null);
@@ -152,7 +155,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
       (item.type === "bug" ? (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress"].includes(item.status)) :
         (item.discipline === "qa") === qa)) &&
     (showArchived || !item.archivedAt) &&
-    (!searchText || [item.title, item.description, "#" + item.number, ...item.labels].some(text => text.toLowerCase().includes(searchText))) &&
+    (!searchText || matchesWorkQuery(item, searchText)) &&
     (!priority || item.priority === priority) &&
     (!assignee || (item.assigneeId || "unassigned") === assignee) &&
     (!readiness || (readiness === "ready" ? isReadyToStart(item) : isBlocked(item))) &&
@@ -223,16 +226,6 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
-  function resetFilters() {
-    setSearch("");
-    setPriority("");
-    setAssignee("");
-    setReadiness("");
-    setItemType("");
-    setDiscipline("");
-    setShowArchived(false);
-  }
-
   return <>
     <header className="wm-page-head">
       <div>
@@ -267,22 +260,24 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     {!selection && snapshot && snapshot.actorId === model.actorId && !offer && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {recoveryError && <p role="alert">{recoveryError}</p>}
     {!overview && !management && !defects && !schedule && <div className="wm-filters">
-      <label className="wm-search"><Search aria-hidden="true" size={15} /><input type="search" placeholder="Search work…" aria-label="Search work" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label className="wm-search"><Search aria-hidden="true" size={15} /><input type="search" placeholder="Search work…" aria-label="Search work" maxLength={200} value={search} onChange={event => changeFilter("search", event.target.value)} /></label>
       <button type="button" className="wm-filter-trigger" aria-expanded={showFilters} aria-controls={filtersId}
         onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={15} aria-hidden="true" />Filters{filterCount > 0 && " (" + filterCount + ")"}</button>
       <div className="wm-filter-options" data-open={showFilters} id={filtersId}>
         <Select placeholder="All priorities" options={priorities} aria-label="Filter by priority" value={priority}
-          onChange={event => setPriority(event.target.value)} />
+          onChange={event => changeFilter("priority", event.target.value)} />
         <Select placeholder="All assignees" options={{ unassigned: "Unassigned", ...people }} aria-label="Filter by assignee"
-          value={assignee} onChange={event => setAssignee(event.target.value)} />
+          value={assignee} onChange={event => changeFilter("assignee", event.target.value)} />
         <Select placeholder="All readiness" options={{ ready: "Ready to start", waiting: "Blocked or waiting" }}
-          aria-label="Filter by readiness" value={readiness} onChange={event => setReadiness(event.target.value)} />
+          aria-label="Filter by readiness" value={readiness} onChange={event => changeFilter("readiness", event.target.value)} />
         <Select placeholder={work ? "Delivery work" : "All types"} options={backlog ? actionableTypes : types} aria-label="Filter by type"
-          value={shownType} onChange={event => setItemType(event.target.value)} />
+          value={shownType} onChange={event => changeFilter("itemType", event.target.value)} />
         {planning && <Select placeholder="All disciplines" options={disciplines} aria-label="Filter by discipline"
-          value={shownDiscipline} onChange={event => setDiscipline(event.target.value)} />}
-        <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />Archived</label>
-        {filtered && <button className="wm-clear" type="button" onClick={resetFilters}>Clear filters</button>}
+          value={shownDiscipline} onChange={event => changeFilter("discipline", event.target.value)} />}
+        <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => changeFilter("showArchived", event.target.checked)} />Archived</label>
+        {filtered && <button className="wm-clear" type="button" onClick={() => applyFilters(readWorkQuery())}>Clear filters</button>}
+        {model.actorId && <SavedWorkQueries key={`${model.actorId}:${projectId}:${view}`}
+          storageKey={`squash:work-queries:${model.actorId}:${projectId}:${view}`} filters={filters} onApply={applyFilters} />}
       </div>
     </div>}
     {ticketNumber && !linked && <p role="status">Work item unavailable. <button type="button" onClick={() => onCloseTicket(view)}>Close ticket</button></p>}
@@ -321,7 +316,8 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
 }
 
 export function WorkWorkspace({ api, project, projectCatalog, draftState, view, format, setView, setFormat, ticketNumber, ticketSection,
-  ticketHref, onOpenTicket, onCloseTicket, navigationKey, onUpdated, onDeleted, projectsLink, onCreateProject, projectUrlOrigin }) {
+  ticketHref, onOpenTicket, onCloseTicket, navigationKey, onUpdated, onDeleted, projectsLink, onCreateProject, projectUrlOrigin,
+  filterSearch, onFilterChange }) {
   const { projects, error, invalidate, removeProject } = projectCatalog;
   const [drafts, setDrafts] = draftState;
   const keepDraft = useCallback((id, value, ticketId) => {
@@ -350,7 +346,7 @@ export function WorkWorkspace({ api, project, projectCatalog, draftState, view, 
       : <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>)}
     {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")}
       {...{ api, project, onUpdated, keepDraft, view, setView, format, setFormat, navigationKey,
-        ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin }}
+        ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin, filterSearch, onFilterChange }}
       snapshot={drafts[project._id]} onUnavailable={removeProject} onDeleted={() => {
         removeProject(project._id);
         onDeleted?.();

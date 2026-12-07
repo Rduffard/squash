@@ -353,6 +353,9 @@
 
 .wm .wm-filter-trigger { display: none; }
 .wm-filter-options { display: contents; }
+.wm-saved-queries, .wm-saved-queries form:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.wm-saved-queries { flex: 1 1 100%; min-width: 0; }
+.wm-saved-queries select { max-width: 100%; }
 .wm-board { overscroll-behavior-x: contain; scrollbar-width: thin; }
 @media (max-width: 760px) {
   .wm-filters .wm-search { flex: 1 1 120px; }

@@ -8,6 +8,21 @@ Bugs follow one lifecycle from triage through Engineering and QA validation. Pro
 
 React, Vite and React Router use the existing Squash API. The signed-in application shares its permitted project list. The global dashboard reads each active project's work graph for verified completion, assignments, blockers, dates, and recent ticket updates. Returning to a loaded tab refreshes stale data in the background. The ticket drawer reads activity history when opened.
 
+### Work queries and priority definitions
+
+Use `#` followed by a ticket number for an exact project-local lookup. Work filters combine with AND. The workspace URL carries search, priority, assignee, readiness, type, discipline and archived filters. Project access still applies when opening a URL. Named queries are saved in the current browser for the signed-in account, project and workspace.
+
+| Priority | Meaning | Existing API value |
+| --- | --- | --- |
+| P0 | Stop current work for a production outage, security containment or comparable immediate impact. | `critical` |
+| P1 | Address next to unblock a committed release or resolve major user impact. | `high` |
+| P2 | Plan in the normal execution queue for the current scope. | `medium` |
+| P3 | Schedule after higher-priority committed work. | `low` |
+| P4 | Defer to a later planning cycle unless scope changes. | Reserved |
+| P5 | Keep for consideration without a delivery commitment. | Reserved |
+
+Sort P0 through P5, then use the existing manual rank within a priority. Dates remain independent commitments and QA severity still measures defect impact. The four existing API values keep their stored order. P4 and P5 need coordinated API, persistence and consumer support before they become selectable.
+
 | Link | Destination |
 | --- | --- |
 | `/dashboard` | My Work and the default Crossworld sign-in destination |
