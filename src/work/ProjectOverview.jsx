@@ -51,7 +51,7 @@ function summarize(model) {
   const assignments = outstanding.filter(item => !planningTypes.has(item.type)).sort(comparePriority);
   const deadlines = outstanding.filter(item => item.dueDate).sort(compareDates);
 
-  for (const item of outstanding) {
+  for (const item of active.filter(item => !isRecordedAudit(item))) {
     const visited = new Set([item.id]);
     for (let parent = items.get(item.parentId); parent && !visited.has(parent.id); parent = items.get(parent.parentId)) {
       visited.add(parent.id);
@@ -62,8 +62,9 @@ function summarize(model) {
   const targetDetails = new Map(targets.map(item => {
     const related = scope.get(item.id);
     return [item.id, {
-      outstanding: related.filter(entry => !planningTypes.has(entry.type)).sort(comparePriority),
-      blocked: related.filter(isBlocked).sort(comparePriority),
+      outstanding: related.filter(entry => !planningTypes.has(entry.type) && isOutstanding(entry)).sort(comparePriority),
+      verified: related.filter(entry => !planningTypes.has(entry.type) && entry.complete).sort(compareDates),
+      blocked: related.filter(entry => isOutstanding(entry) && isBlocked(entry)).sort(comparePriority),
     }];
   }));
 
@@ -141,28 +142,38 @@ function FocusSection({ heading, icon, children, action }) {
   </section>;
 }
 
-function BriefList({ entries, empty, render }) {
-  return entries.length ? <ul className="sq-overview-brief">{entries.slice(0, 3).map(render)}</ul>
-    : <p className="sq-overview-note">{empty}</p>;
+function BriefList({ entries, empty, render, expandLabel }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  if (!entries.length) return <p className="sq-overview-note">{empty}</p>;
+  return <>
+    <ul id={id} className="sq-overview-brief">{(expanded ? entries : entries.slice(0, 3)).map(render)}</ul>
+    {expandLabel && entries.length > 3 && <button type="button" className="sq-overview-action"
+      aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+      {expanded ? `Show fewer ${expandLabel}` : `Show all ${entries.length} ${expandLabel}`}
+    </button>}
+  </>;
 }
 
 function TargetDetail({ item, detail, items, edit, today }) {
   const heading = useId();
+  const complete = item.releaseVersion ? Boolean(item.releaseDelivery) : item.complete;
   const blocked = isBlocked(item);
-  const overdue = !item.complete && item.dueDate && item.dueDate < today;
+  const overdue = !complete && item.dueDate && item.dueDate < today;
   return <section className="sq-journey-detail" id="squash-journey-detail" aria-labelledby={heading}>
     <div className="sq-journey-detail-main">
       <div className="sq-journey-detail-meta">
         <span>{types[item.type]} · #{item.number}{item.releaseVersion && ` · ${item.releaseVersion}`}</span>
-        <span data-tone={item.complete ? "done" : blocked || overdue ? "alert" : undefined}>
-          {item.releaseVersion ? item.releaseReady ? "Ready to deliver" : "Readiness pending"
-            : item.complete ? "Complete" : blocked ? "Blocked or waiting" : overdue ? "Overdue" : <Status item={item} />}
+        <span data-tone={complete ? "done" : blocked || overdue || detail.blocked.length ? "alert" : undefined}>
+          {complete ? item.releaseVersion ? "Delivered" : "Complete"
+            : blocked ? "Blocked or waiting" : detail.blocked.length ? "Scope has blockers"
+            : overdue ? "Overdue" : item.releaseVersion ? item.releaseReady ? "Ready to deliver" : "Readiness pending" : <Status item={item} />}
         </span>
       </div>
       <h2 id={heading}>{item.title}</h2>
       {item.description && <p className="sq-journey-description">{item.description}</p>}
       <div className="sq-journey-detail-meta">
-        <span data-tone={overdue ? "alert" : undefined}>{item.dueDate ? <>{overdue ? "Overdue · " : "Due "}<OverviewDate date={item.dueDate} /></> : "No due date"}</span>
+        <span data-tone={overdue ? "alert" : undefined}>{item.dueDate ? <>{overdue ? "Overdue · " : complete ? "Planned due " : "Due "}<OverviewDate date={item.dueDate} /></> : "No due date"}</span>
         <span>{item.progress.total ? `${item.progress.done} of ${item.progress.total} work units verified` : "No tracked work in this scope"}</span>
         {item.releaseVersion && <span>{item.releaseDelivery ? <>Delivered <OverviewDate date={item.releaseDelivery.at.slice(0, 10)} /></>
           : "Delivery not recorded"}</span>}
@@ -175,12 +186,17 @@ function TargetDetail({ item, detail, items, edit, today }) {
     </div>
     <div className="sq-journey-scope">
       <h3>Outstanding work <span>{detail.outstanding.length}</span></h3>
-      <BriefList entries={detail.outstanding} empty="No outstanding delivery tickets in this scope."
+      <BriefList entries={detail.outstanding} empty="No outstanding delivery tickets in this scope." expandLabel="outstanding tickets"
         render={entry => <li key={entry.id}><TicketLink item={entry} edit={edit} /></li>} />
+      {detail.verified.length > 0 && <>
+        <h3>Verified work <span>{detail.verified.length}</span></h3>
+        <BriefList entries={detail.verified} expandLabel="verified tickets"
+          render={entry => <li key={entry.id}><TicketLink item={entry} edit={edit} /></li>} />
+      </>}
     </div>
     <div className="sq-journey-scope">
       <h3>Blocked in this scope <span>{detail.blocked.length}</span></h3>
-      <BriefList entries={detail.blocked} empty="No blocked or waiting tickets in this scope."
+      <BriefList entries={detail.blocked} empty="No blocked or waiting tickets in this scope." expandLabel="blocked tickets"
         render={entry => <li key={entry.id}><TicketLink item={entry} edit={edit} /><BlockerLinks item={entry} {...{ items, edit }} /></li>} />
     </div>
   </section>;
@@ -219,7 +235,7 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
         <TargetLinks plan={releases} select={setSelectedId} selectedId={selected?.id} />
         <TargetLinks plan={milestones} select={setSelectedId} selectedId={selected?.id} />
       </dl>}
-      detail={selected && <TargetDetail item={selected} detail={targetDetails.get(selected.id)} {...{ items, edit, today }} />} />
+      detail={selected && <TargetDetail key={selected.id} item={selected} detail={targetDetails.get(selected.id)} {...{ items, edit, today }} />} />
 
     {active.length > 0 && <>
       <div className="sq-overview-pulse" aria-label="Project status">
