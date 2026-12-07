@@ -3,10 +3,9 @@ import { createContext, useCallback, useEffect, useRef, useState } from "react";
 
 const AuthContext = createContext(null);
 
-const AUTH_KEY = "cw_auth";
 const LEGACY_TOKEN_KEY = "squash_token";
 const LEGACY_USER_KEY = "squash_user";
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
+import { identityOrigin as API_BASE, replacement, sessionStorageKey as AUTH_KEY } from "../utils/identity.js";
 const SESSION_INTERVAL = 5 * 60 * 1000;
 const RETURN_INTERVAL = 30 * 1000;
 const signedOut = { token: null, user: null, shared: false };
@@ -30,6 +29,7 @@ function readAuth() {
     }
   }
 
+  if (replacement) return signedOut;
   const legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY);
   const legacyUserRaw = localStorage.getItem(LEGACY_USER_KEY);
 
@@ -152,7 +152,7 @@ export function AuthProvider({ children }) {
           return;
         }
         if (![401, 403, 404].includes(response.status)) return;
-        if (!stored.shared && stored.token) {
+        if (!replacement && !stored.shared && stored.token) {
           const legacy = await fetch(`${API_BASE}/users/me`, {
             headers: { Authorization: `Bearer ${stored.token}` }, signal,
           });

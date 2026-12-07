@@ -4,7 +4,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import PublicEntry from "../../components/PublicEntry/PublicEntry.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
+import { identityOrigin as API_BASE, replacement } from "../../utils/identity.js";
 
 function Login() {
   const { login, user, isLoading, isSigningOut } = useAuth();
@@ -62,6 +62,7 @@ function Login() {
         <>
           <p className="sq-public-intro">Use your Crossworld account to sign in.</p>
 
+          {replacement ? <a className="sq-public-action" href={API_BASE + "/sign-in"}>Sign in at Crossworld Account</a> :
           <form className="sq-public-form" onSubmit={handleSubmit}>
             <label>
               Email
@@ -90,7 +91,7 @@ function Login() {
             <button className="sq-public-action" type="submit" disabled={pending}>
               {pending ? "Logging in…" : "Log in"} <ArrowRight aria-hidden="true" size={18} />
             </button>
-          </form>
+          </form>}
 
           <p className="sq-public-register">
             New to Squash? <Link to="/register" state={location.state}>Create an account</Link>

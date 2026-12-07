@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth.js";
 import "../../styles/entry.css";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
+import { identityOrigin as API_BASE, replacement } from "../../utils/identity.js";
 
 function Register() {
   const { login } = useAuth();
@@ -78,6 +78,7 @@ function Register() {
         <Link to="/" className="sq-wordmark"><i aria-hidden="true" />Squash</Link>
         <h1>Create a Crossworld account</h1>
 
+        {replacement ? <a href={API_BASE + "/register"}>Create an account at Crossworld Account</a> :
         <form className="sq-entry-form" onSubmit={handleSubmit}>
           <label>
             Name
@@ -128,7 +129,7 @@ function Register() {
           <button className="sq-entry-primary" type="submit" disabled={pending}>
             Create account
           </button>
-        </form>
+        </form>}
 
         <p>
           Already have an account? <Link to="/login" state={location.state}>Log in</Link>
