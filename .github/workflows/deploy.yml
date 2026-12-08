@@ -48,7 +48,7 @@ jobs:
       - name: Checkout the legacy compatibility fixture
         uses: actions/checkout@v4
         with:
-          repository: Rduffard/crossworld_backend
+          repository: Rduffard/crossworld_backend_mern
           ref: ${{ env.LEGACY_FIXTURE_REVISION }}
           path: .release-backend
           persist-credentials: false
