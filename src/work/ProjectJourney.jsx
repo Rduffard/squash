@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, Flag, Mountain, Package } from "lucide-react";
-import { isBlocked, types } from "./workModel.js";
+import { hasOpenMilestoneCriteria, isBlocked, targetComplete } from "./workModel.js";
 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -11,25 +11,9 @@ function dateValue(date) {
   return new Date(date + "T00:00:00Z");
 }
 
-const targetComplete = item => item.releaseVersion ? Boolean(item.releaseDelivery) : item.complete;
-
-function trailStops(targets) {
-  const dated = new Map();
-  const unscheduled = [];
-  for (const target of targets) {
-    if (!target.dueDate) {
-      unscheduled.push({ key: target.id, date: null, items: [target] });
-      continue;
-    }
-    if (!dated.has(target.dueDate)) dated.set(target.dueDate, []);
-    dated.get(target.dueDate).push(target);
-  }
-  return [...Array.from(dated, ([date, items]) => ({ key: date, date, items })), ...unscheduled];
-}
-
 function targetTone(item, details, today) {
   if (targetComplete(item)) return "done";
-  if (isBlocked(item) || details.get(item.id).blocked.length) return "blocked";
+  if (hasOpenMilestoneCriteria(item) || isBlocked(item) || details.get(item.id).blocked.length) return "blocked";
   if (item.dueDate && item.dueDate < today) return "overdue";
   return "planned";
 }
@@ -39,13 +23,13 @@ function trailPath(from, to) {
   return `M${from.x} ${from.y} C${mid} ${from.y - 18},${mid + 10} ${to.y + 18},${to.x} ${to.y}`;
 }
 
-function MountainScene({ points, currentKey }) {
+function MountainScene({ points }) {
   const id = useId();
   const sections = points.map((point, index) => {
-    const from = points[index - 1] || { x: point.x - 74, y: point.y + 13, allDone: point.allDone };
+    const from = points[index - 1] || { x: point.x - 74, y: point.y + 13 };
     return {
-      key: point.key, path: trailPath(from, point), active: point.key === currentKey,
-      complete: point.allDone && from.allDone,
+      key: point.item.id, path: trailPath(from, point), active: point.current,
+      complete: targetComplete(point.item), ratio: point.ratio,
     };
   });
 
@@ -89,10 +73,11 @@ function MountainScene({ points, currentKey }) {
       <path d="M0 258q73-21 126-13t103-8 96-2 104 5 119-14 113-5 114-21 130-18 95-12" />
     </g>
     <g fill="none" strokeLinecap="round">
-      {sections.map(({ key, path, active, complete }) => <g key={key}>
-        {(complete || active) && <path d={path} className="sq-journey-path-halo" vectorEffect="non-scaling-stroke" />}
-        <path d={path} className={active ? "sq-journey-path-active" : complete ? "sq-journey-path-complete" : "sq-journey-path-future"}
-          style={complete || active ? { stroke: `url(#${id}route)` } : undefined} vectorEffect="non-scaling-stroke" />
+      {sections.map(({ key, path, active, complete, ratio }) => <g key={key}>
+        {active && <path d={path} className="sq-journey-path-active" vectorEffect="non-scaling-stroke" />}
+        {!active && !complete && <path d={path} className="sq-journey-path-future" vectorEffect="non-scaling-stroke" />}
+        {(complete || ratio > 0) && <path d={path} pathLength="1" className="sq-journey-path-complete"
+          stroke={`url(#${id}route)`} strokeDasharray={complete ? undefined : `${ratio} 1`} vectorEffect="non-scaling-stroke" />}
       </g>)}
     </g>
   </svg>;
@@ -115,24 +100,25 @@ function useVisibleMotion(ref) {
   }, [ref]);
 }
 
-function JourneyStop({ stop, selected, select, currentIds, latest, targetDetails, today }) {
-  const { x, y, date, items, allDone } = stop;
-  const current = items.some(item => currentIds.has(item.id));
-  const pressed = items.some(item => item.id === selected?.id);
-  const target = items.find(item => currentIds.has(item.id)) || items.find(item => !targetComplete(item)) || items[0];
-  const tone = allDone ? "done" : items.map(item => targetTone(item, targetDetails, today))
-    .find(value => value === "blocked" || value === "overdue") || "planned";
-  const MainIcon = target.type === "milestone" ? Flag : Package;
+function JourneyStop({ point, selected, select, latest, targetDetails, today }) {
+  const { x, y, item, current } = point;
+  const date = item.dueDate;
+  const tone = targetTone(item, targetDetails, today);
+  const state = tone === "done" ? item.releaseVersion ? "Delivered" : "Complete" : current ? "Current" : "Upcoming";
+  const MainIcon = item.type === "milestone" ? Flag : Package;
   const Icon = tone === "done" ? Check : tone === "blocked" || tone === "overdue" ? CircleAlert : MainIcon;
-  const label = items.length === 1 ? target.title : `${items.length} delivery targets`;
-  const description = [label, date ? fullDate.format(dateValue(date)) : "no due date", allDone && "complete", latest && "latest completed date",
-    current && "current or next target", tone === "blocked" && "has blockers", tone === "overdue" && "overdue"].filter(Boolean).join(", ");
+  const { done, total } = item.progress;
+  const description = [item.title, date ? fullDate.format(dateValue(date)) : "no due date", state,
+    tone === "blocked" && (hasOpenMilestoneCriteria(item) ? "required criteria pending" : "has blockers"), tone === "overdue" && "overdue",
+    item.releaseVersion && !targetComplete(item) && (item.releaseReady ? "ready to deliver" : "readiness pending"),
+    total ? `${done} of ${total} work units verified` : "no tracked work"].filter(Boolean).join(", ");
   return <button type="button" className="sq-journey-stop" data-state={tone} data-current={current} data-latest={latest}
-    style={{ "--stop-x": x / 10 + "%", "--stop-y": y / 2.6 + "%" }} aria-label={description} aria-pressed={pressed}
-    aria-controls="squash-journey-detail" title={description} onClick={() => select(target.id)}>
+    style={{ "--stop-x": x / 10 + "%", "--stop-y": y / 2.6 + "%" }} aria-label={description} aria-pressed={item.id === selected?.id}
+    aria-controls="squash-journey-detail" title={description} onClick={() => select(item.id)}>
     <span className="sq-journey-point"><Icon size={14} aria-hidden="true" /></span>
-    <span className="sq-journey-stop-label"><strong>{label}</strong>
+    <span className="sq-journey-stop-label"><strong>{item.title}</strong>
       {date ? <time dateTime={date}>{shortDate.format(dateValue(date))}</time> : <small>No due date</small>}
+      <small>{state}{total > 0 && ` · ${done}/${total} verified`}</small>
     </span>
   </button>;
 }
@@ -142,24 +128,19 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
   const region = useRef(null);
   const scroll = useRef(null);
   useVisibleMotion(region);
-  const allStops = trailStops(targets);
-  const selectionIndex = allStops.findIndex(stop => stop.items.some(item => item.id === selected?.id));
-  const selectedStop = allStops[selectionIndex];
+  const selectionIndex = targets.findIndex(item => item.id === selected?.id);
   const selectionPage = Math.max(0, Math.floor(selectionIndex / pageSize));
-  const pages = Math.ceil(allStops.length / pageSize);
+  const pages = Math.ceil(targets.length / pageSize);
   const [requested, setRequested] = useState(null);
   const page = requested && requested.selectedId === selected?.id ? Math.max(0, Math.min(requested.page, pages - 1)) : selectionPage;
   const pageOffset = page * pageSize;
-  const stops = allStops.slice(pageOffset, pageOffset + pageSize);
-  const points = stops.map((stop, index) => ({
-    ...stop, x: stops.length === 1 ? 500 : 112 + index * 776 / (stops.length - 1),
-    y: stops.length === 1 ? 134 : trailHeights[index], allDone: stop.items.every(targetComplete),
+  const stops = targets.slice(pageOffset, pageOffset + pageSize);
+  const points = stops.map((item, index) => ({
+    item, x: stops.length === 1 ? 500 : 112 + index * 776 / (stops.length - 1),
+    y: stops.length === 1 ? 134 : trailHeights[index], current: currentIds.has(item.id),
+    ratio: item.progress.total ? item.progress.done / item.progress.total : 0,
   }));
-  const currentKey = allStops.find(stop => stop.items.some(item => currentIds.has(item.id)))?.key;
-  const lastDoneStop = allStops.findLast(stop => stop.date && stop.items.some(targetComplete));
-  const lastDone = lastDoneStop?.items.find(targetComplete);
-  const sameDate = selectedStop?.items || [];
-  const hasDates = Boolean(allStops[0]?.date);
+  const lastDone = targets.findLast(targetComplete);
   const selectionOnPage = selectionIndex >= pageOffset && selectionIndex < pageOffset + pageSize;
   const percent = progress.total ? Math.round(100 * progress.done / progress.total) : 0;
 
@@ -167,7 +148,7 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
     const scroller = scroll.current;
     const point = selectionOnPage && scroller.querySelector(".sq-journey-stop[aria-pressed=true]");
     scroller.scrollLeft = point ? point.offsetLeft - scroller.clientWidth / 2 : 0;
-  }, [page, selectedStop?.key, selectionOnPage]);
+  }, [page, selected?.id, selectionOnPage]);
 
   function changePage(next) {
     setRequested({ selectedId: selected?.id, page: next });
@@ -183,8 +164,8 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
         <div className="sq-journey-completion">
           <span>Project progress</span>
           <strong>{progress.total ? `${percent}%` : "—"}</strong>
-          <div className="sq-journey-meter" role="progressbar" aria-label="Verified project progress"
-            aria-valuenow={percent} aria-valuetext={progress.total ? `${progress.done} of ${progress.total} work units verified` : "No tracked work"}>
+          <div className="sq-journey-meter" role={progress.total ? "progressbar" : undefined} aria-label="Verified project progress"
+            aria-valuenow={progress.total ? percent : undefined} aria-valuetext={progress.total ? `${progress.done} of ${progress.total} work units verified` : undefined}>
             <i style={{ "--sq-progress": `${percent}%` }} />
           </div>
           <small>{progress.total ? `${progress.done} / ${progress.total} work units verified` : "No tracked work yet"}</small>
@@ -193,8 +174,8 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
 
       <div className="sq-journey-scroll" ref={scroll}>
         <div className="sq-journey-chart" role="group" aria-label="Delivery targets" style={{ "--sq-stops": points.length }}>
-          <MountainScene {...{ points, currentKey }} />
-          {points.map(stop => <JourneyStop key={stop.key} {...{ stop, selected, select, currentIds, targetDetails, today }} latest={lastDoneStop?.key === stop.key} />)}
+          <MountainScene points={points} />
+          {points.map(point => <JourneyStop key={point.item.id} {...{ point, selected, select, targetDetails, today }} latest={lastDone?.id === point.item.id} />)}
           {!points.length && <div className="sq-journey-blank">
             <CalendarDays size={20} aria-hidden="true" />
             <h3>{empty ? "No work items yet" : "No delivery targets yet"}</h3>
@@ -204,12 +185,12 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
       </div>
 
       <footer className="sq-journey-footer">
-        {allStops.length > 0 && <div className="sq-journey-key" aria-label="Journey legend">
+        {targets.length > 0 && <div className="sq-journey-key" aria-label="Journey legend">
           <span><i data-mark="done" /> Complete</span>
-          <span><i data-mark="current" /> Current or next</span>
-          <span><i data-mark="planned" /> Planned</span>
+          <span><i data-mark="current" /> Current</span>
+          <span><i data-mark="planned" /> Upcoming</span>
           <span><i data-mark="blocked" /> Blocked or overdue</span>
-          {hasDates && <small>Dated stops ordered by due date</small>}
+          <small>Work Tree order</small>
         </div>}
         {pages > 1 && <div className="sq-journey-pages" role="group" aria-label="Journey pages">
           <button type="button" onClick={() => changePage(page - 1)} disabled={page === 0} aria-label="Previous journey page"><ChevronLeft size={17} aria-hidden="true" /></button>
@@ -220,16 +201,11 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
       </footer>
     </div>
 
-    {(lastDone || sameDate.length > 1) && <div className="sq-journey-options">
-      {lastDone && <div className="sq-journey-last"><Check size={15} aria-hidden="true" />
-        <span>Latest completed by due date</span>
+    {lastDone && <div className="sq-journey-options">
+      <div className="sq-journey-last"><Check size={15} aria-hidden="true" />
+        <span>Last completed in plan</span>
         <button type="button" onClick={() => select(lastDone.id)} aria-controls="squash-journey-detail">{lastDone.title}</button>
-      </div>}
-      {sameDate.length > 1 && <label><span>Targets due <time dateTime={selected.dueDate}>{shortDate.format(dateValue(selected.dueDate))}</time></span>
-        <select aria-label="Targets sharing this due date" value={selected.id} onChange={event => select(event.target.value)}>
-          {sameDate.map(item => <option key={item.id} value={item.id}>{types[item.type]} · {item.title}</option>)}
-        </select>
-      </label>}
+      </div>
     </div>}
     {detail}
   </section>;

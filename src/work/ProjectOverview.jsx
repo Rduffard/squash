@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
-import { bugStatuses, disciplines, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, types } from "./workModel.js";
+import { bugStatuses, disciplines, hasOpenMilestoneCriteria, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types } from "./workModel.js";
 import "./ProjectOverview.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -25,25 +25,25 @@ function comparePriority(a, b) {
   return priorityOrder.indexOf(b.priority) - priorityOrder.indexOf(a.priority) || compareDates(a, b);
 }
 
-function currentTargets(targets, type, inScope = () => true) {
-  if (type === "release") {
-    const planned = targets.filter(item => item.releaseVersion && !item.releaseDelivery);
-    if (planned.length) return { items: planned, label: "Planned releases" };
-  }
-  const candidates = targets.filter(item => item.type === type && isOutstanding(item) && inScope(item));
-  const active = candidates.filter(item => activeStatuses.has(item.status));
-  if (active.length) return { items: active, label: `Current ${types[type].toLowerCase()}` };
-  const dated = candidates.filter(item => item.dueDate);
-  return {
-    items: dated.filter(item => item.dueDate === dated[0]?.dueDate),
-    label: `Next ${types[type].toLowerCase()}`,
-  };
+function currentTargets(targets, type) {
+  const candidates = targets.filter(item => item.type === type && !targetComplete(item));
+  const active = candidates.filter(item => activeStatuses.has(item.status) || item.releaseReady);
+  return active.length
+    ? { items: active, label: `Current ${types[type].toLowerCase()}` }
+    : { items: candidates.slice(0, 1), label: `Next ${types[type].toLowerCase()}` };
 }
 
 function summarize(model) {
   const items = new Map(model.items.map(item => [item.id, item]));
   const active = model.items.filter(item => !item.archivedAt && !item.removedAt);
-  const targets = active.filter(item => deliveryTypes.has(item.type) && !isRecordedAudit(item)).sort(compareDates);
+  const delivery = active.filter(item => deliveryTypes.has(item.type) && !isRecordedAudit(item));
+  const releasesById = new Map(delivery.filter(item => item.type === "release").map(item => [item.id, []]));
+  for (const item of delivery) {
+    if (item.type === "milestone") releasesById.get(item.parentId)?.push(item);
+  }
+  // Match Work Tree: walk the project model in sibling order, with milestones under their release.
+  const targets = delivery.filter(item => !releasesById.has(item.parentId))
+    .flatMap(item => [item, ...(releasesById.get(item.id) || [])]);
   const scope = new Map(targets.map(item => [item.id, []]));
   const outstanding = active.filter(isOutstanding);
   const blocked = outstanding.filter(isBlocked).sort(comparePriority);
@@ -70,14 +70,11 @@ function summarize(model) {
 
   const releases = currentTargets(targets, "release");
   const releaseIds = new Set(releases.items.map(item => item.id));
-  const inReleaseScope = item => releaseIds.has(item.parentId);
-  const milestonesInScope = currentTargets(targets, "milestone", inReleaseScope);
-  const unscheduledMilestones = targets.filter(item => item.type === "milestone" && isOutstanding(item) && !item.dueDate && inReleaseScope(item));
-  const milestones = milestonesInScope.items.length ? milestonesInScope : unscheduledMilestones.length
-    ? { items: unscheduledMilestones, label: "Unscheduled milestones in scope" } : currentTargets(targets, "milestone");
+  const milestonesInScope = currentTargets(targets.filter(item => releaseIds.has(item.parentId)), "milestone");
+  const milestones = milestonesInScope.items.length ? milestonesInScope : currentTargets(targets, "milestone");
   const audits = active.filter(isRecordedAudit);
   const achievements = active.filter(item => planningTypes.has(item.type) &&
-    (item.releaseVersion ? item.releaseDelivery : item.complete))
+    targetComplete(item))
     .sort((a, b) => compareDates(b, a));
   const activity = active.map(item => ({ item, time: Date.parse(item.updatedAt || item.createdAt) }))
     .filter(entry => Number.isFinite(entry.time)).sort((a, b) => b.time - a.time);
@@ -129,7 +126,7 @@ function TargetLinks({ plan, select, selectedId }) {
       {plan.items.length > 2 && <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
         {expanded ? "Show fewer" : `Show ${plan.items.length - 2} more`}
       </button>}
-    </> : <span>No active or dated target</span>}</dd>
+    </> : <span>No outstanding target</span>}</dd>
   </div>;
 }
 
@@ -157,17 +154,18 @@ function BriefList({ entries, empty, render, expandLabel }) {
 
 function TargetDetail({ item, detail, items, edit, today }) {
   const heading = useId();
-  const complete = item.releaseVersion ? Boolean(item.releaseDelivery) : item.complete;
+  const complete = targetComplete(item);
   const blocked = isBlocked(item);
+  const criteriaPending = hasOpenMilestoneCriteria(item);
   const overdue = !complete && item.dueDate && item.dueDate < today;
   return <section className="sq-journey-detail" id="squash-journey-detail" aria-labelledby={heading}>
     <div className="sq-journey-detail-main">
       <div className="sq-journey-detail-meta">
         <span>{types[item.type]} · #{item.number}{item.releaseVersion && ` · ${item.releaseVersion}`}</span>
-        <span data-tone={complete ? "done" : blocked || overdue || detail.blocked.length ? "alert" : undefined}>
+        <span data-tone={complete ? "done" : criteriaPending || blocked || overdue || detail.blocked.length ? "alert" : undefined}>
           {complete ? item.releaseVersion ? "Delivered" : "Complete"
-            : blocked ? "Blocked or waiting" : detail.blocked.length ? "Scope has blockers"
-            : overdue ? "Overdue" : item.releaseVersion ? item.releaseReady ? "Ready to deliver" : "Readiness pending" : <Status item={item} />}
+            : criteriaPending ? "Required criteria pending" : blocked ? "Blocked or waiting" : detail.blocked.length ? "Scope has blockers"
+            : overdue ? "Overdue" : item.releaseVersion ? "Planned" : <Status item={item} />}
         </span>
       </div>
       <h2 id={heading}>{item.title}</h2>
@@ -178,6 +176,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
         {item.releaseVersion && <span>{item.releaseDelivery ? <>Delivered <OverviewDate date={item.releaseDelivery.at.slice(0, 10)} /></>
           : "Delivery not recorded"}</span>}
       </div>
+      {item.releaseVersion && !complete && <p className="sq-overview-note">{item.releaseReady ? "Ready to deliver" : "Readiness pending"}</p>}
       {item.parentId && items.has(item.parentId) && <div className="sq-journey-parent">
         <GitBranch size={14} aria-hidden="true" /><TicketLink item={items.get(item.parentId)} edit={edit} />
       </div>}
@@ -208,7 +207,7 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
   const { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, defects, assignments, deadlines, activity, people } = summary;
   const [selectedId, setSelectedId] = useState(null);
   const currentIds = new Set([...milestones.items, ...releases.items].map(item => item.id));
-  const defaultTarget = releases.items[0] || milestones.items[0] || targets.find(item => item.complete) || targets[0];
+  const defaultTarget = releases.items[0] || milestones.items[0] || targets.findLast(targetComplete) || targets[0];
   const selected = targets.find(item => item.id === selectedId) || defaultTarget;
   const { done, total } = model.progress;
   const dueSoon = deadlines.filter(item => item.dueDate >= today);

@@ -678,21 +678,39 @@ try {
   const planTask = await createFixture({
     title: "Fix the release blocker", parentId: dashboardMilestone.id, status: "blocked", priority: "critical",
   });
+  await createFixture({ title: "Verified roadmap work", parentId: dashboardMilestone.id, status: "done" });
+  await createFixture({ title: "QA sign-off pending", parentId: dashboardMilestone.id, status: "review", discipline: "qa" });
+  const gate = await createFixture({ title: "Required external sign-off", status: "ready" });
+  await createFixture({ title: "Work waiting for sign-off", parentId: dashboardMilestone.id, prerequisiteIds: [gate.id] });
   const reachedMilestone = await createFixture({ title: "Prototype signed off", type: "milestone", dueDate: daysAway(-7) });
   await createFixture({ title: "Verify the prototype", parentId: reachedMilestone.id, status: "done", discipline: "qa" });
   await createFixture({ title: "Rollout to pilot teams", type: "milestone", dueDate: daysAway(35) });
-  await createFixture({ title: "Launch follow-up", type: "milestone" });
+  const followUp = await createFixture({ title: "Launch follow-up", type: "milestone",
+    criteria: [{ text: "Pilot approval", done: false }] });
+  await createFixture({ title: "Verified pilot work", parentId: followUp.id, status: "done" });
   await page.goto(overviewPath);
   const projectNav = activeProject(page);
   assert.equal(await projectNav.getByRole("button", { name: "Releases and Milestones", exact: true }).count(), 0);
   await page.getByRole("heading", { name: refreshed.name, exact: true }).waitFor();
   const journey = page.getByRole("region", { name: "Project journey", exact: true });
   const deliveryTargets = journey.getByRole("group", { name: "Delivery targets", exact: true });
+  await deliveryTargets.getByRole("button", { name: /Prepare the release/ }).waitFor();
+  assert.deepEqual(await deliveryTargets.getByRole("button").locator("strong").allTextContents(), [
+    "Prepare the release", "Finish the delivery milestone", "Prototype signed off", "Rollout to pilot teams", "Launch follow-up",
+  ]);
+  assert.equal(await deliveryTargets.locator("time").first().getAttribute("datetime"), daysAway(21));
+  assert.deepEqual(await deliveryTargets.locator(".sq-journey-path-complete[stroke-dasharray]").evaluateAll(
+    paths => paths.map(path => path.getAttribute("stroke-dasharray"))), ["0.25 1", "0.25 1", "1 1"]);
   const achievedStop = deliveryTargets.getByRole("button", { name: /Prototype signed off/ });
   const releaseStop = deliveryTargets.getByRole("button", { name: /Prepare the release/ });
   const blockedStop = deliveryTargets.getByRole("button", { name: /Finish the delivery milestone/ });
   assert.equal(await achievedStop.getAttribute("data-state"), "done");
   assert.equal(await achievedStop.getAttribute("data-latest"), "true");
+  assert.match(await achievedStop.getAttribute("aria-label"), /complete, 1 of 1 work units verified/i);
+  await journey.getByRole("button", { name: reachedMilestone.title, exact: true }).click();
+  await journey.getByRole("region", { name: reachedMilestone.title, exact: true }).getByText("1 of 1 work units verified").waitFor();
+  await releaseStop.click();
+  assert.match(await blockedStop.getAttribute("aria-label"), /current, has blockers, 1 of 4 work units verified/i);
   assert.equal(await blockedStop.getAttribute("data-state"), "blocked");
   assert.equal(await blockedStop.getAttribute("data-current"), "true");
   assert.equal(await releaseStop.getAttribute("data-state"), "blocked");
@@ -700,7 +718,10 @@ try {
   const releaseDetail = journey.getByRole("region", { name: planRelease.title, exact: true });
   await releaseDetail.getByText(planTask.title, { exact: true }).first().waitFor();
   assert.equal(await deliveryTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("data-state"), "planned");
+  assert.match(await deliveryTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("aria-label"),
+    /upcoming, no tracked work/i);
   const undatedStop = deliveryTargets.getByRole("button", { name: /Launch follow-up, no due date/i });
+  assert.match(await undatedStop.getAttribute("aria-label"), /upcoming, required criteria pending, 1 of 1 work units verified/i);
   await undatedStop.click();
   assert.equal(await undatedStop.locator("time").count(), 0);
   await journey.getByRole("region", { name: "Launch follow-up", exact: true }).getByText("No due date", { exact: true }).waitFor();
@@ -708,6 +729,7 @@ try {
   const milestoneDetail = journey.getByRole("region", { name: dashboardMilestone.title, exact: true });
   await milestoneDetail.getByText(planTask.title, { exact: true }).first().waitFor();
   await milestoneDetail.getByRole("button", { name: /Prepare the release/ }).waitFor();
+  await milestoneDetail.getByText("1 of 4 work units verified", { exact: true }).waitFor();
   await screenshot(page, "02-project-journey", true);
   await milestoneDetail.getByRole("button", { name: "Open milestone ticket", exact: true }).click();
   await dialog.getByRole("heading", { name: "Work item #" + dashboardMilestone.number, exact: true }).waitFor();
@@ -1512,6 +1534,8 @@ try {
       const chart = fixtureJourney.getByRole("group", { name: "Delivery targets", exact: true });
       await chart.getByRole("button", { name: /Pilot milestone, no due date/i }).waitFor();
       assert.equal(await chart.getByRole("button").count(), 2);
+      assert.equal(await fixtureJourney.getByRole("progressbar", { name: "Verified project progress" }).count(), 0);
+      await fixtureJourney.getByText("No tracked work yet", { exact: true }).waitFor();
       assert.equal(await fixtureJourney.getByText("No delivery dates set", { exact: true }).count(), 0);
       assert.deepEqual(await chart.locator("time").evaluateAll(dates => dates.map(date => date.dateTime)), releaseDue ? [releaseDue] : []);
       assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
@@ -1532,6 +1556,56 @@ try {
       }
       console.log(`Squash #130: ${scenario} roadmap dates and ticket drill-down passed on ${device}`);
     }
+  }
+
+  // The compatibility API has no release commands. Seed the versioned release
+  // projection fields that the production API returns alongside verified work.
+  const versionedProject = await page.request.post(projectList, { headers: auth, data: { name: "Versioned roadmap fixture" } });
+  assert.equal(versionedProject.status(), 201);
+  const { _id: versionedId, slug: versionedSlug } = await versionedProject.json();
+  const versionedRoot = `${projectList}/${versionedId}/work`;
+  for (const [title, version, days, readiness, delivery] of [
+    ["Recorded version", "1.0.0", 30, true, { at: new Date().toISOString() }],
+    ["Ready version", "1.1.0", 20, true, null],
+    ["Gated version", "1.2.0", 10, false, null],
+  ]) {
+    const release = await page.request.post(versionedRoot, {
+      headers: auth, data: { title, type: "release", dueDate: daysAway(days) },
+    });
+    assert.equal(release.status(), 201, await release.text());
+    const { id } = await release.json();
+    const work = await page.request.post(versionedRoot, {
+      headers: auth, data: { title: `Verified work for ${version}`, parentId: id, status: "done" },
+    });
+    assert.equal(work.status(), 201, await work.text());
+    const result = await Graph.updateOne({ _id: versionedId, "items.id": id }, {
+      $set: { "items.$.releaseVersion": version, "items.$.releaseReady": readiness, "items.$.releaseDelivery": delivery },
+      $inc: { revision: 1 },
+    });
+    assert.equal(result.modifiedCount, 1);
+  }
+  for (const [device, browserPage] of [["desktop", page], ["mobile", mobile]]) {
+    await browserPage.goto(`${origin}/projects/${versionedSlug}`);
+    const versionedJourney = browserPage.getByRole("region", { name: "Project journey", exact: true });
+    const chart = versionedJourney.getByRole("group", { name: "Delivery targets", exact: true });
+    const recorded = chart.getByRole("button", { name: /Recorded version, .*delivered, 1 of 1 work units verified/i });
+    const ready = chart.getByRole("button", { name: /Ready version, .*current, ready to deliver, 1 of 1 work units verified/i });
+    const gated = chart.getByRole("button", { name: /Gated version, .*upcoming, readiness pending, 1 of 1 work units verified/i });
+    await recorded.waitFor();
+    assert.deepEqual(await chart.getByRole("button").locator("strong").allTextContents(), [
+      "Recorded version", "Ready version", "Gated version",
+    ]);
+    const activate = control => device === "mobile" ? control.tap() : control.click();
+    await activate(ready);
+    const readyDetail = versionedJourney.getByRole("region", { name: "Ready version", exact: true });
+    await readyDetail.getByText("Ready to deliver", { exact: true }).waitFor();
+    await readyDetail.getByText("Delivery not recorded", { exact: true }).waitFor();
+    await activate(gated);
+    await versionedJourney.getByRole("region", { name: "Gated version", exact: true }).getByText("Readiness pending", { exact: true }).waitFor();
+    await activate(recorded);
+    await versionedJourney.getByRole("region", { name: "Recorded version", exact: true }).getByText("Delivered", { exact: true }).waitFor();
+    await screenshot(browserPage, `131-versioned-${device}`);
+    console.log(`Squash #131: planning order, recorded delivery and readiness passed on ${device}`);
   }
 
   console.log("Squash browser checks passed on desktop and mobile Chromium");

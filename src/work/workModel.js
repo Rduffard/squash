@@ -34,6 +34,14 @@ export const parentTypes = {
 export const planningTypes = new Set(["release", "milestone", "objective"]);
 export const itemLabel = item => "#" + item.number + " " + item.title;
 
+export function hasOpenMilestoneCriteria(item) {
+  return item.type === "milestone" && item.criteria?.some(criterion => !criterion.done);
+}
+
+export function targetComplete(item) {
+  return item.releaseVersion ? Boolean(item.releaseDelivery) : Boolean(item.complete && !hasOpenMilestoneCriteria(item));
+}
+
 export function isRecordedAudit(item) {
   return item.type === "milestone" && item.status === "done" && item.progress?.total === 0 &&
     item.labels?.includes("phase-1-baseline-audit");

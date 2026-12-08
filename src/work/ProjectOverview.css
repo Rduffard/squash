@@ -140,10 +140,9 @@
 
 .sq-journey[data-empty=true] .sq-journey-chart { height: clamp(180px, 22vw, 240px); }
 .sq-journey-scene { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mask-image: linear-gradient(transparent, black 14%); }
-.sq-journey-path-halo { stroke: #f59a65; stroke-opacity: .13; stroke-width: 8; }
 .sq-journey-path-complete { stroke-width: 2; }
 .sq-journey-path-future { stroke: #c9a28c; stroke-opacity: .66; stroke-width: 1.35; stroke-dasharray: 3 6; }
-.sq-journey-path-active { stroke-width: 2.35; stroke-dasharray: 6 5; animation: sq-journey-travel 3.8s linear infinite paused; }
+.sq-journey-path-active { stroke: #ffc291; stroke-width: 2.35; stroke-dasharray: 6 5; animation: sq-journey-travel 3.8s linear infinite paused; }
 .sq-journey[data-animating=true] .sq-journey-path-active { animation-play-state: running; }
 
 .wm .sq-journey-stop {
@@ -266,11 +265,10 @@
   background: var(--wm-raised);
 }
 
-.sq-journey-options > :is(label, .sq-journey-last) { display: flex; min-width: 0; align-items: center; gap: 6px; font-size: .76rem; color: var(--wm-muted); }
+.sq-journey-last { display: flex; min-width: 0; align-items: center; gap: 6px; font-size: .76rem; color: var(--wm-muted); }
 .sq-journey-last svg { flex: none; color: var(--wm-good); }
 .wm .sq-journey-options button { align-self: center; min-height: 29px; padding: 0; border: 0; background: none; font-weight: 700; color: var(--wm-ink); text-align: start; overflow-wrap: anywhere; }
 .wm .sq-journey-options button:hover { color: var(--wm-accent); text-decoration: underline; }
-.wm .sq-journey-options select { min-height: 30px; max-width: min(100%, 255px); padding: 3px 8px; color: var(--wm-ink); text-overflow: ellipsis; }
 
 .sq-journey-detail {
   display: grid;
@@ -403,7 +401,6 @@
   .sq-journey-footer { padding-inline: 13px; }
   .sq-journey-key { padding-top: 5px; gap: 4px 7px; }
   .sq-journey-options { padding-inline: 12px; }
-  .sq-journey-options > label { display: grid; gap: 2px; }
   .sq-journey-detail { padding: 12px; gap: 11px; }
   .sq-journey-scope { padding-inline-start: 9px; }
   .wm .sq-overview-pulse > button { grid-template-columns: 20px minmax(0, 1fr) 16px; gap: 2px 6px; }
