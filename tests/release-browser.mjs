@@ -155,7 +155,9 @@ try {
   await row.click();
   await page.waitForURL(overviewPath);
   await page.getByRole("heading", { name: project.name, exact: true }).waitFor();
-  await page.getByRole("heading", { name: "No work items yet", exact: true }).waitFor();
+  const emptyJourney = page.getByRole("region", { name: "Project journey", exact: true });
+  await emptyJourney.getByRole("heading", { name: "No work items yet", exact: true }).waitFor();
+  await emptyJourney.getByRole("button", { name: "Open work tree", exact: true }).waitFor();
   await screenshot(page, "01-empty-overview");
   await activeProject(page).getByRole("group", { name: "Engineering", exact: true })
     .getByRole("link", { name: "Work", exact: true }).click();
@@ -685,10 +687,10 @@ try {
   assert.equal(await projectNav.getByRole("button", { name: "Releases and Milestones", exact: true }).count(), 0);
   await page.getByRole("heading", { name: refreshed.name, exact: true }).waitFor();
   const journey = page.getByRole("region", { name: "Project journey", exact: true });
-  const datedTargets = journey.getByRole("group", { name: "Dated delivery targets", exact: true });
-  const achievedStop = datedTargets.getByRole("button", { name: /Prototype signed off/ });
-  const releaseStop = datedTargets.getByRole("button", { name: /Prepare the release/ });
-  const blockedStop = datedTargets.getByRole("button", { name: /Finish the delivery milestone/ });
+  const deliveryTargets = journey.getByRole("group", { name: "Delivery targets", exact: true });
+  const achievedStop = deliveryTargets.getByRole("button", { name: /Prototype signed off/ });
+  const releaseStop = deliveryTargets.getByRole("button", { name: /Prepare the release/ });
+  const blockedStop = deliveryTargets.getByRole("button", { name: /Finish the delivery milestone/ });
   assert.equal(await achievedStop.getAttribute("data-state"), "done");
   assert.equal(await achievedStop.getAttribute("data-latest"), "true");
   assert.equal(await blockedStop.getAttribute("data-state"), "blocked");
@@ -697,9 +699,10 @@ try {
   assert.equal(await releaseStop.getAttribute("data-current"), "true");
   const releaseDetail = journey.getByRole("region", { name: planRelease.title, exact: true });
   await releaseDetail.getByText(planTask.title, { exact: true }).first().waitFor();
-  assert.equal(await datedTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("data-state"), "planned");
-  assert.equal(await datedTargets.getByRole("button", { name: /Launch follow-up/ }).count(), 0);
-  await journey.getByLabel("Unscheduled targets", { exact: true }).selectOption({ label: "Milestone · Launch follow-up" });
+  assert.equal(await deliveryTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("data-state"), "planned");
+  const undatedStop = deliveryTargets.getByRole("button", { name: /Launch follow-up, no due date/i });
+  await undatedStop.click();
+  assert.equal(await undatedStop.locator("time").count(), 0);
   await journey.getByRole("region", { name: "Launch follow-up", exact: true }).getByText("No due date", { exact: true }).waitFor();
   await blockedStop.click();
   const milestoneDetail = journey.getByRole("region", { name: dashboardMilestone.title, exact: true });
@@ -1481,6 +1484,55 @@ try {
   await page.waitForURL(fixtureOverview + "/tickets/" + baselineAudit.number);
   await page.getByRole("dialog").getByText("Recorded audit · No delivery scope", { exact: true }).waitFor();
   assert.equal((await (await page.request.get(fixtureRoot + "/work/" + historicalDelivery.id, { headers: auth })).json()).status, "backlog");
+
+  await mobile.setViewportSize({ width: 390, height: 844 });
+  for (const [scenario, projectName, releaseDue] of [
+    ["mixed", "Mixed roadmap fixture", daysAway(14)],
+    ["undated", "Fully undated roadmap fixture", null],
+  ]) {
+    const response = await page.request.post(projectList, { headers: auth, data: { name: projectName } });
+    assert.equal(response.status(), 201, await response.text());
+    const { _id, slug } = await response.json();
+    const release = await page.request.post(`${projectList}/${_id}/work`, {
+      headers: auth, data: { title: "Product release", type: "release", ...(releaseDue && { dueDate: releaseDue }) },
+    });
+    assert.equal(release.status(), 201, await release.text());
+    const releaseItem = await release.json();
+    const milestone = await page.request.post(`${projectList}/${_id}/work`, {
+      headers: auth, data: { title: "Pilot milestone", type: "milestone", parentId: releaseItem.id },
+    });
+    assert.equal(milestone.status(), 201, await milestone.text());
+    const milestoneItem = await milestone.json();
+
+    for (const [device, browserPage] of [["desktop", page], ["mobile", mobile]]) {
+      const activate = control => device === "mobile" ? control.tap() : control.click();
+      await browserPage.goto(`${origin}/projects/${slug}`);
+      await browserPage.getByRole("heading", { name: projectName, exact: true }).waitFor();
+      const fixtureJourney = browserPage.getByRole("region", { name: "Project journey", exact: true });
+      const chart = fixtureJourney.getByRole("group", { name: "Delivery targets", exact: true });
+      await chart.getByRole("button", { name: /Pilot milestone, no due date/i }).waitFor();
+      assert.equal(await chart.getByRole("button").count(), 2);
+      assert.equal(await fixtureJourney.getByText("No delivery dates set", { exact: true }).count(), 0);
+      assert.deepEqual(await chart.locator("time").evaluateAll(dates => dates.map(date => date.dateTime)), releaseDue ? [releaseDue] : []);
+      assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      await screenshot(browserPage, `130-${scenario}-${device}`);
+
+      for (const [item, dueDate] of [[releaseItem, releaseDue], [milestoneItem, null]]) {
+        const stop = chart.getByRole("button", { name: new RegExp(item.title + (dueDate ? "," : ", no due date"), "i") });
+        await activate(stop);
+        const detail = fixtureJourney.getByRole("region", { name: item.title, exact: true });
+        await detail.waitFor();
+        if (dueDate) assert.equal(await detail.locator("time").first().getAttribute("datetime"), dueDate);
+        else await detail.getByText("No due date", { exact: true }).waitFor();
+        await activate(detail.getByRole("button", { name: `Open ${item.type} ticket`, exact: true }));
+        const drawer = browserPage.getByRole("dialog");
+        await drawer.getByRole("heading", { name: `Work item #${item.number}`, exact: true }).waitFor();
+        await activate(drawer.getByRole("button", { name: "Close dialog", exact: true }));
+        await drawer.waitFor({ state: "hidden" });
+      }
+      console.log(`Squash #130: ${scenario} roadmap dates and ticket drill-down passed on ${device}`);
+    }
+  }
 
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {

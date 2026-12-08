@@ -13,18 +13,18 @@ function dateValue(date) {
 
 const targetComplete = item => item.releaseVersion ? Boolean(item.releaseDelivery) : item.complete;
 
-function trailGroups(targets) {
+function trailStops(targets) {
   const dated = new Map();
   const unscheduled = [];
   for (const target of targets) {
     if (!target.dueDate) {
-      unscheduled.push(target);
+      unscheduled.push({ key: target.id, date: null, items: [target] });
       continue;
     }
     if (!dated.has(target.dueDate)) dated.set(target.dueDate, []);
     dated.get(target.dueDate).push(target);
   }
-  return { groups: [...dated].map(([date, items]) => ({ date, items })), unscheduled };
+  return [...Array.from(dated, ([date, items]) => ({ key: date, date, items })), ...unscheduled];
 }
 
 function targetTone(item, details, today) {
@@ -39,12 +39,12 @@ function trailPath(from, to) {
   return `M${from.x} ${from.y} C${mid} ${from.y - 18},${mid + 10} ${to.y + 18},${to.x} ${to.y}`;
 }
 
-function MountainScene({ points, currentDate }) {
+function MountainScene({ points, currentKey }) {
   const id = useId();
   const sections = points.map((point, index) => {
     const from = points[index - 1] || { x: point.x - 74, y: point.y + 13, allDone: point.allDone };
     return {
-      date: point.date, path: trailPath(from, point), active: point.date === currentDate,
+      key: point.key, path: trailPath(from, point), active: point.key === currentKey,
       complete: point.allDone && from.allDone,
     };
   });
@@ -89,7 +89,7 @@ function MountainScene({ points, currentDate }) {
       <path d="M0 258q73-21 126-13t103-8 96-2 104 5 119-14 113-5 114-21 130-18 95-12" />
     </g>
     <g fill="none" strokeLinecap="round">
-      {sections.map(({ date, path, active, complete }) => <g key={date}>
+      {sections.map(({ key, path, active, complete }) => <g key={key}>
         {(complete || active) && <path d={path} className="sq-journey-path-halo" vectorEffect="non-scaling-stroke" />}
         <path d={path} className={active ? "sq-journey-path-active" : complete ? "sq-journey-path-complete" : "sq-journey-path-future"}
           style={complete || active ? { stroke: `url(#${id}route)` } : undefined} vectorEffect="non-scaling-stroke" />
@@ -115,7 +115,7 @@ function useVisibleMotion(ref) {
   }, [ref]);
 }
 
-function DatedStop({ stop, selected, select, currentIds, latest, targetDetails, today }) {
+function JourneyStop({ stop, selected, select, currentIds, latest, targetDetails, today }) {
   const { x, y, date, items, allDone } = stop;
   const current = items.some(item => currentIds.has(item.id));
   const pressed = items.some(item => item.id === selected?.id);
@@ -125,13 +125,15 @@ function DatedStop({ stop, selected, select, currentIds, latest, targetDetails, 
   const MainIcon = target.type === "milestone" ? Flag : Package;
   const Icon = tone === "done" ? Check : tone === "blocked" || tone === "overdue" ? CircleAlert : MainIcon;
   const label = items.length === 1 ? target.title : `${items.length} delivery targets`;
-  const description = [label, fullDate.format(dateValue(date)), allDone && "complete", latest && "latest completed date",
+  const description = [label, date ? fullDate.format(dateValue(date)) : "no due date", allDone && "complete", latest && "latest completed date",
     current && "current or next target", tone === "blocked" && "has blockers", tone === "overdue" && "overdue"].filter(Boolean).join(", ");
   return <button type="button" className="sq-journey-stop" data-state={tone} data-current={current} data-latest={latest}
     style={{ "--stop-x": x / 10 + "%", "--stop-y": y / 2.6 + "%" }} aria-label={description} aria-pressed={pressed}
     aria-controls="squash-journey-detail" title={description} onClick={() => select(target.id)}>
     <span className="sq-journey-point"><Icon size={14} aria-hidden="true" /></span>
-    <span className="sq-journey-stop-label"><strong>{label}</strong><time dateTime={date}>{shortDate.format(dateValue(date))}</time></span>
+    <span className="sq-journey-stop-label"><strong>{label}</strong>
+      {date ? <time dateTime={date}>{shortDate.format(dateValue(date))}</time> : <small>No due date</small>}
+    </span>
   </button>;
 }
 
@@ -140,22 +142,24 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
   const region = useRef(null);
   const scroll = useRef(null);
   useVisibleMotion(region);
-  const { groups, unscheduled } = trailGroups(targets);
-  const selectionIndex = groups.findIndex(group => group.date === selected?.dueDate);
+  const allStops = trailStops(targets);
+  const selectionIndex = allStops.findIndex(stop => stop.items.some(item => item.id === selected?.id));
+  const selectedStop = allStops[selectionIndex];
   const selectionPage = Math.max(0, Math.floor(selectionIndex / pageSize));
-  const pages = Math.ceil(groups.length / pageSize);
+  const pages = Math.ceil(allStops.length / pageSize);
   const [requested, setRequested] = useState(null);
   const page = requested && requested.selectedId === selected?.id ? Math.max(0, Math.min(requested.page, pages - 1)) : selectionPage;
   const pageOffset = page * pageSize;
-  const stops = groups.slice(pageOffset, pageOffset + pageSize);
+  const stops = allStops.slice(pageOffset, pageOffset + pageSize);
   const points = stops.map((stop, index) => ({
     ...stop, x: stops.length === 1 ? 500 : 112 + index * 776 / (stops.length - 1),
     y: stops.length === 1 ? 134 : trailHeights[index], allDone: stop.items.every(targetComplete),
   }));
-  const activeDate = groups.find(group => group.items.some(item => currentIds.has(item.id)))?.date;
-  const lastDoneGroup = groups.findLast(group => group.items.some(targetComplete));
-  const lastDone = lastDoneGroup?.items.find(targetComplete);
-  const sameDate = groups[selectionIndex]?.items || [];
+  const currentKey = allStops.find(stop => stop.items.some(item => currentIds.has(item.id)))?.key;
+  const lastDoneStop = allStops.findLast(stop => stop.date && stop.items.some(targetComplete));
+  const lastDone = lastDoneStop?.items.find(targetComplete);
+  const sameDate = selectedStop?.items || [];
+  const hasDates = Boolean(allStops[0]?.date);
   const selectionOnPage = selectionIndex >= pageOffset && selectionIndex < pageOffset + pageSize;
   const percent = progress.total ? Math.round(100 * progress.done / progress.total) : 0;
 
@@ -163,7 +167,7 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
     const scroller = scroll.current;
     const point = selectionOnPage && scroller.querySelector(".sq-journey-stop[aria-pressed=true]");
     scroller.scrollLeft = point ? point.offsetLeft - scroller.clientWidth / 2 : 0;
-  }, [page, selected?.dueDate, selectionOnPage]);
+  }, [page, selectedStop?.key, selectionOnPage]);
 
   function changePage(next) {
     setRequested({ selectedId: selected?.id, page: next });
@@ -188,35 +192,35 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
       </header>
 
       <div className="sq-journey-scroll" ref={scroll}>
-        <div className="sq-journey-chart" role="group" aria-label="Dated delivery targets" style={{ "--sq-stops": points.length }}>
-          <MountainScene {...{ points, currentDate: activeDate }} />
-          {points.map(stop => <DatedStop key={stop.date} {...{ stop, selected, select, currentIds, targetDetails, today }} latest={lastDoneGroup?.date === stop.date} />)}
+        <div className="sq-journey-chart" role="group" aria-label="Delivery targets" style={{ "--sq-stops": points.length }}>
+          <MountainScene {...{ points, currentKey }} />
+          {points.map(stop => <JourneyStop key={stop.key} {...{ stop, selected, select, currentIds, targetDetails, today }} latest={lastDoneStop?.key === stop.key} />)}
           {!points.length && <div className="sq-journey-blank">
             <CalendarDays size={20} aria-hidden="true" />
-            <h3>{empty ? "No work items yet" : targets.length ? "No delivery dates set" : "No delivery targets yet"}</h3>
-            <span>{targets.length ? "Choose an unscheduled target below." : empty ? "Add the first release, milestone, or delivery ticket in Work Tree." : "Add a release or milestone in Work Tree."}</span>
+            <h3>{empty ? "No work items yet" : "No delivery targets yet"}</h3>
+            <span>{empty ? "Add the first release, milestone, or delivery ticket in Work Tree." : "Add a release or milestone in Work Tree."}</span>
           </div>}
         </div>
       </div>
 
       <footer className="sq-journey-footer">
-        {groups.length > 0 && <div className="sq-journey-key" aria-label="Journey legend">
+        {allStops.length > 0 && <div className="sq-journey-key" aria-label="Journey legend">
           <span><i data-mark="done" /> Complete</span>
           <span><i data-mark="current" /> Current or next</span>
           <span><i data-mark="planned" /> Planned</span>
           <span><i data-mark="blocked" /> Blocked or overdue</span>
-          <small>Ordered by due date</small>
+          {hasDates && <small>Dated stops ordered by due date</small>}
         </div>}
         {pages > 1 && <div className="sq-journey-pages" role="group" aria-label="Journey pages">
-          <button type="button" onClick={() => changePage(page - 1)} disabled={page === 0} aria-label="Earlier delivery dates"><ChevronLeft size={17} aria-hidden="true" /></button>
+          <button type="button" onClick={() => changePage(page - 1)} disabled={page === 0} aria-label="Previous journey page"><ChevronLeft size={17} aria-hidden="true" /></button>
           <span aria-live="polite">{page + 1} / {pages}</span>
-          <button type="button" onClick={() => changePage(page + 1)} disabled={page + 1 === pages} aria-label="Later delivery dates"><ChevronRight size={17} aria-hidden="true" /></button>
+          <button type="button" onClick={() => changePage(page + 1)} disabled={page + 1 === pages} aria-label="Next journey page"><ChevronRight size={17} aria-hidden="true" /></button>
         </div>}
         <button type="button" className="sq-overview-action" onClick={onWorkTree}>Open work tree <ArrowRight size={15} aria-hidden="true" /></button>
       </footer>
     </div>
 
-    {(lastDone || unscheduled.length > 0 || sameDate.length > 1) && <div className="sq-journey-options">
+    {(lastDone || sameDate.length > 1) && <div className="sq-journey-options">
       {lastDone && <div className="sq-journey-last"><Check size={15} aria-hidden="true" />
         <span>Latest completed by due date</span>
         <button type="button" onClick={() => select(lastDone.id)} aria-controls="squash-journey-detail">{lastDone.title}</button>
@@ -224,12 +228,6 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
       {sameDate.length > 1 && <label><span>Targets due <time dateTime={selected.dueDate}>{shortDate.format(dateValue(selected.dueDate))}</time></span>
         <select aria-label="Targets sharing this due date" value={selected.id} onChange={event => select(event.target.value)}>
           {sameDate.map(item => <option key={item.id} value={item.id}>{types[item.type]} · {item.title}</option>)}
-        </select>
-      </label>}
-      {unscheduled.length > 0 && <label><span>Unscheduled targets</span>
-        <select aria-label="Unscheduled targets" value={selected?.dueDate ? "" : selected?.id || ""} onChange={event => select(event.target.value)}>
-          <option value="">Choose a target ({unscheduled.length})</option>
-          {unscheduled.map(item => <option key={item.id} value={item.id}>{types[item.type]} · {item.title}</option>)}
         </select>
       </label>}
     </div>}

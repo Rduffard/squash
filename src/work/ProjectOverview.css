@@ -211,7 +211,7 @@
 }
 
 .sq-journey-stop-label strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sq-journey-stop-label time { color: var(--sq-trail-muted); font-size: .64rem; }
+.sq-journey-stop-label :is(time, small) { color: var(--sq-trail-muted); font-size: .64rem; }
 .sq-journey-stop:is([aria-pressed=true], :hover) .sq-journey-stop-label { color: #ffe1c9; box-shadow: inset 0 0 0 1px #fac09988; }
 
 .sq-journey-blank {
