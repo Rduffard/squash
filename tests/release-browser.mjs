@@ -1582,9 +1582,12 @@ try {
     }
   }
 
-  const overviewDescription = "Read [fixture guide](https://example.com/guide).\n\n" +
+  const referenceUrl = "https://example.com/wiki/Plan_(draft)";
+  const shortDescription = `Open [fixture reference](${referenceUrl}) for details.`;
+  const guideUrl = "https://example.com/guide_(draft(v2))";
+  const overviewDescription = `Read [fixture guide](${guideUrl}).\n\n` +
     "Background for this isolated project. ".repeat(10) + "End of project description.";
-  for (const [name, description] of [["Long hub fixture", overviewDescription], ["Short hub fixture", "Short description."]]) {
+  for (const [name, description] of [["Long hub fixture", overviewDescription], ["Short hub fixture", shortDescription]]) {
     const response = await page.request.post(projectList, { headers: auth, data: { name, description } });
     assert.equal(response.status(), 201, await response.text());
     const { _id, slug } = await response.json();
@@ -1603,9 +1606,10 @@ try {
       if (description === overviewDescription) {
         const read = descriptionRegion.locator("summary");
         assert.equal(await descriptionRegion.getByRole("link", { name: "fixture guide" }).count(), 0);
+        assert.equal(await descriptionRegion.locator(".sq-description-preview").textContent(), "Read fixture guide.\u2026");
         await read.press("Enter");
         const guide = descriptionRegion.getByRole("link", { name: "fixture guide" });
-        assert.equal(await guide.getAttribute("href"), "https://example.com/guide");
+        assert.equal(await guide.getAttribute("href"), guideUrl);
         await descriptionRegion.getByText(/End of project description/).waitFor();
         await browserPage.keyboard.press("Tab");
         assert.equal(await guide.evaluate(link => link === document.activeElement), true);
@@ -1615,7 +1619,9 @@ try {
         assert.equal(await guide.count(), 0);
         await read.click();
       } else {
-        await descriptionRegion.getByText(description, { exact: true }).waitFor();
+        const reference = descriptionRegion.getByRole("link", { name: "fixture reference" });
+        assert.equal(await reference.getAttribute("href"), referenceUrl);
+        assert.equal(await descriptionRegion.textContent(), "Open fixture reference for details.");
         assert.equal(await descriptionRegion.locator("summary").count(), 0);
       }
       assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
