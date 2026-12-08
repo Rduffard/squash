@@ -26,8 +26,8 @@ jobs:
       DEPLOY_USER: ${{ secrets.VM_USER }}
       DEPLOY_PATH: /var/www/squash
       LEGACY_FIXTURE_REVISION: ac0187d243e892f375c9b3344efbf37e31f59732
-      IDENTITY_REVISION: 2d698fecf81f04dc6812502246ea7ad1476332e5
-      SQUASH_BACKEND_REVISION: 9c745d115974451a0154c3c954beb4b8fd60d914
+      IDENTITY_REVISION: fdba94ac35055a0cc65405112075322d7f7f57a7
+      SQUASH_BACKEND_REVISION: b17c43d5b74873c802b13ea3bca65f4b98b8faca
 
     steps:
       - name: Checkout repo
@@ -69,7 +69,7 @@ jobs:
           for attempt in {1..80}; do
             if curl -fsS --max-time 5 -D - -o /dev/null https://api.crossworldcreative.com/squash/projects/demos |
               tr -d '\r' | grep -Fix "x-crossworld-revision: $SQUASH_BACKEND_REVISION" &&
-              curl -fsS --max-time 5 -D - -o /dev/null https://api.crossworldcreative.com/healthz |
+              curl -fsS --max-time 5 -D - -o /dev/null https://account.crossworldcreative.com/sign-in |
               tr -d '\r' | grep -Fix "x-crossworld-revision: $IDENTITY_REVISION"; then
               exit 0
             fi
@@ -79,6 +79,8 @@ jobs:
           exit 1
 
       - name: Build app
+        env:
+          VITE_CROSSWORLD_IDENTITY_AUTHORITY: replacement
         run: |
           npm run build
           printf '{"frontend":"%s","testedBackend":"%s","identity":"%s"}\n' \

@@ -1,8 +1,8 @@
 // src/utils/api.js
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3001";
+import { identityOrigin as API_BASE, sessionStorageKey } from "./identity.js";
 
 function getToken() {
-  const raw = localStorage.getItem("cw_auth");
+  const raw = localStorage.getItem(sessionStorageKey);
   if (!raw) return null;
 
   try {
