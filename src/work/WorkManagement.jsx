@@ -9,7 +9,6 @@ import { isScheduleView, labels, preferredFormat, ticketPath, ticketWorkspace, w
 import { TicketList } from "./WorkTickets.jsx";
 import Kanban from "./Kanban.jsx";
 import ProjectOverview from "./ProjectOverview.jsx";
-import ProjectManagement from "./ProjectManagement.jsx";
 import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
 import DefectWorkspace from "./DefectWorkspace.jsx";
 import ProjectSchedule from "./ProjectSchedule.jsx";
@@ -24,7 +23,7 @@ const defectType = { bug: types.bug };
 const squashOrigin = "https://squash.crossworldcreative.com";
 
 function ProjectWorkspace({ api, project, view: workspaceView, setView, format: workspaceFormat, setFormat, onUpdated, onDeleted, snapshot, keepDraft, onUnavailable,
-  ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, navigationKey, projectUrlOrigin, filterSearch, onFilterChange }) {
+  ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, navigationKey, projectUrlOrigin, filterSearch, onFilterChange, workspacePath }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
   const checkpoint = useCallback((value, ticketId) => keepDraft(projectId, value, ticketId), [keepDraft, projectId]);
@@ -226,7 +225,6 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     : <p className="wm-empty" role="status">Project settings are unavailable for your role.</p>;
 
   const overview = view === "overview";
-  const management = view === "management";
   const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
@@ -242,7 +240,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         {project.archivedAt && <span className="wm-archived" role="status">Archived project</span>}
         <button type="button" title="Refresh" aria-label="Refresh" className="wm-icon-action"
           onClick={() => { setError(""); refreshData(); }}><RotateCw size={16} aria-hidden="true" /></button>
-        {create && !overview && !management && !schedule && <button type="button" className="wm-primary wm-add-item" aria-label="+ New item" onClick={() => create({})}>
+        {create && !overview && !schedule && <button type="button" className="wm-primary wm-add-item" aria-label="+ New item" onClick={() => create({})}>
           <span aria-hidden="true">+</span> New item
         </button>}
       </div>
@@ -263,7 +261,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     </div>}
     {!selection && snapshot && snapshot.actorId === model.actorId && !offer && <p role="status">Access changed. Unsaved work is retained in this tab.</p>}
     {recoveryError && <p role="alert">{recoveryError}</p>}
-    {!overview && !management && !defects && !schedule && <div className="wm-filters">
+    {!overview && !defects && !schedule && <div className="wm-filters">
       <label className="wm-search"><Search aria-hidden="true" size={15} /><input type="search" placeholder="Search work…" aria-label="Search work" maxLength={200} value={search} onChange={event => changeFilter("search", event.target.value)} /></label>
       <button type="button" className="wm-filter-trigger" aria-expanded={showFilters} aria-controls={filtersId}
         onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal size={15} aria-hidden="true" />Filters{filterCount > 0 && " (" + filterCount + ")"}</button>
@@ -292,8 +290,10 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         onClick={() => dismissMutation(key)}>Dismiss</button></p>)}
     {schedule ? <ProjectSchedule {...{ api, project, model, view, refresh }} open={open}
       onUnavailable={closeUnavailable} onChanged={refreshData} /> :
-      overview ? <ProjectOverview {...{ project, model }} edit={open} navigate={setView} /> : management ?
-      <ProjectManagement {...{ model, people }} open={open} navigate={setView} /> : board ?
+      overview ? <ProjectOverview {...{ project, model }} edit={open} navigate={(next, presentation) => {
+        setView(next);
+        if (presentation) setFormat(presentation, next);
+      }} workspacePath={workspacePath} /> : board ?
       <Kanban key={view} {...{ visible, items, people, change, create, qa, filtered, busy }} edit={open}
         selectedId={selection?.id || lastSelectedId} canAssign={model.role === "owner"}
         canEdit={item => !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} allowDrop={!busy && canCreate} /> :
@@ -323,7 +323,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
 
 export function WorkWorkspace({ api, project, projectCatalog, draftState, view, format, setView, setFormat, ticketNumber, ticketSection,
   ticketHref, onOpenTicket, onCloseTicket, navigationKey, onUpdated, onDeleted, projectsLink, onCreateProject, projectUrlOrigin,
-  filterSearch, onFilterChange }) {
+  filterSearch, onFilterChange, workspacePath }) {
   const { projects, error, invalidate, removeProject } = projectCatalog;
   const [drafts, setDrafts] = draftState;
   const keepDraft = useCallback((id, value, ticketId) => {
@@ -352,7 +352,7 @@ export function WorkWorkspace({ api, project, projectCatalog, draftState, view, 
       : <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>)}
     {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")}
       {...{ api, project, onUpdated, keepDraft, view, setView, format, setFormat, navigationKey,
-        ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin, filterSearch, onFilterChange }}
+        ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin, filterSearch, onFilterChange, workspacePath }}
       snapshot={drafts[project._id]} onUnavailable={removeProject} onDeleted={() => {
         removeProject(project._id);
         onDeleted?.();
@@ -375,8 +375,8 @@ export default function WorkManagement({ api, initialProjectId = "", onProjectsC
   const format = preferredFormat === "list" ? "list" : "board";
   const [ticket, setTicket] = useState(null);
 
-  function setFormat(next) {
-    if (qaWorkspace) setQAFormat(next);
+  function setFormat(next, target = view) {
+    if (target === "qa-work") setQAFormat(next);
     else setEngineeringFormat(next);
   }
 

@@ -14,6 +14,11 @@
   gap: 8px 15px;
 }
 
+.sq-overview-intro > div { min-width: 0; }
+
+.sq-overview-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.sq-overview-links .sq-overview-action { min-height: 32px; }
+
 .sq-overview-intro h1 {
   margin: 0;
   font-size: clamp(1.85rem, 4.2vw, 3.1rem);
@@ -68,7 +73,6 @@
 
 .sq-journey-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(138px, 19%);
   gap: 18px 26px;
   padding: 21px 24px 15px;
   align-items: start;
@@ -96,7 +100,7 @@
 }
 
 .sq-journey-current > div { min-width: 0; }
-.sq-journey-current dt, .sq-journey-completion > span { color: var(--sq-trail-muted); font-size: .74rem; font-weight: 620; }
+.sq-journey-current dt { color: var(--sq-trail-muted); font-size: .74rem; font-weight: 620; }
 .sq-journey-current dd { margin: 2px 0 0; display: grid; justify-items: start; }
 .sq-journey-current dd > span { font-size: .78rem; color: var(--sq-trail-muted); }
 
@@ -117,21 +121,6 @@
 
 .sq-journey-current button svg { flex: none; align-self: center; color: var(--sq-trail-light); }
 .wm .sq-journey-current button:hover { color: var(--sq-trail-light); text-decoration: underline; }
-.sq-journey-completion { display: grid; gap: 4px; }
-.sq-journey-completion small { color: var(--sq-trail-muted); font-size: .69rem; }
-
-.sq-journey-completion strong {
-  font-size: clamp(2.1rem, 4.2vw, 3.3rem);
-  line-height: .93;
-  letter-spacing: -.085em;
-  font-variant-numeric: tabular-nums;
-  color: var(--sq-trail-light);
-  margin: 1px 0 4px;
-}
-
-.sq-journey-meter { height: 4px; background: var(--sq-trail-line); border-radius: 99px; overflow: hidden; }
-.sq-journey-meter > i { display: block; height: 100%; width: var(--sq-progress); border-radius: inherit; background: linear-gradient(90deg, #4ca78d, var(--sq-trail-complete)); }
-.sq-journey[data-animating=true] .sq-journey-meter > i { transition: width .58s ease-out; }
 
 .sq-journey-instructions {
   position: absolute;
@@ -531,7 +520,7 @@
 
 @container (max-width: 510px) {
   .sq-project-overview { gap: 16px; }
-  .sq-journey-header { padding: 13px 13px 10px; gap: 9px; grid-template-columns: minmax(0, 1fr) minmax(83px, 30%); }
+  .sq-journey-header { padding: 13px 13px 10px; gap: 9px; }
   .sq-journey-heading { gap: 6px; }
   .sq-journey-current { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .wm .sq-journey-current button { font-size: .84rem; }
@@ -550,7 +539,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sq-journey .sq-journey-atmosphere { animation: none; }
-  .sq-journey[data-animating=true] .sq-journey-meter > i { transition: none; }
 }
 
 @media (forced-colors: active) {

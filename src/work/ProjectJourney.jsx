@@ -114,7 +114,7 @@ function JourneyStop({ point, width, selected, select, latest, today, onNavigate
   </button>;
 }
 
-export default function ProjectJourney({ targets, targetDetails, currentIds, today, selected, select, progress, empty, onWorkTree, current, detail }) {
+export default function ProjectJourney({ targets, targetDetails, currentIds, today, selected, select, empty, onWorkTree, current, detail }) {
   const heading = useId();
   const instructions = useId();
   const region = useRef(null);
@@ -134,7 +134,6 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
     };
   });
   const lastDone = targets.findLast(targetComplete);
-  const percent = progress.total ? Math.round(100 * progress.done / progress.total) : 0;
 
   useEffect(() => {
     const scroller = scroll.current;
@@ -167,15 +166,7 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
           <h2 id={heading}><Mountain size={20} aria-hidden="true" />Project journey</h2>
           {current}
         </div>
-        <div className="sq-journey-completion">
-          <span>Project progress</span>
-          <strong>{progress.total ? `${percent}%` : "—"}</strong>
-          <div className="sq-journey-meter" role={progress.total ? "progressbar" : undefined} aria-label="Verified project progress"
-            aria-valuenow={progress.total ? percent : undefined} aria-valuetext={progress.total ? `${progress.done} of ${progress.total} work units verified` : undefined}>
-            <i style={{ "--sq-progress": `${percent}%` }} />
-          </div>
-          <small>{progress.total ? `${progress.done} / ${progress.total} work units verified` : "No tracked work yet"}</small>
-        </div>
+
       </header>
 
       {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll the landscape or use the arrow keys while focused on a stop. Home and End jump to either end.</span>}

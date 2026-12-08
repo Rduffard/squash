@@ -1,0 +1,7 @@
+.sq-project-description { min-width: 0; max-width: 76ch; }
+.sq-project-description p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sq-project-description p a { display: inline; font: inherit; text-decoration: underline; }
+.sq-project-description summary { width: fit-content; margin-block: 8px; cursor: pointer; color: var(--wm-accent); }
+.sq-project-description:has(details[open]) .sq-description-preview,
+.sq-project-description details[open] .sq-description-expand,
+.sq-project-description details:not([open]) .sq-description-collapse { display: none; }

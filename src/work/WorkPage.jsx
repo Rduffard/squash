@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Link, useLocation, useNavigate, useOutletContext } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { WorkWorkspace } from "./WorkManagement.jsx";
 import { projectDestination, projectPath, rememberFormat, ticketPath, workspaceOrigin } from "./workspaceViews.js";
 import { readWorkQuery, writeWorkQuery } from "./workQuery.js";
@@ -80,9 +80,14 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
     if (updated.slug !== slug) navigate(projectPath(updated, view, format), { replace: true });
   }
 
+  if (location.pathname.replace(/\/$/, "") === projectPath(slug) + "/management") {
+    return <Navigate replace to={{ pathname: projectPath(slug), search: location.search, hash: location.hash }} />;
+  }
+
   return <WorkWorkspace {...{ api, project, projectCatalog, draftState, view, format, ticketNumber }}
     navigationKey={location.key} ticketSection={location.state?.section} onOpenTicket={openTicket} onCloseTicket={closeTicket}
     filterSearch={workspaceSearch} onFilterChange={changeFilters}
+    workspacePath={(next, presentation) => projectPath(slug, next, presentation)}
     ticketHref={number => ticketPath(slug, number)} setView={changeView} setFormat={changeFormat} onUpdated={updateProject}
     onDeleted={() => navigate("/projects", { replace: true })} projectsLink={<Link to="/projects">Project directory</Link>} />;
 }

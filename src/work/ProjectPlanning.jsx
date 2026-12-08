@@ -1,5 +1,6 @@
 import React, { useId, useState } from "react";
 import { bugStatuses, priorities, statuses, types } from "./workModel.js";
+import ProjectDescription from "./ProjectDescription.jsx";
 import linty from "./linty-idle-poster.png";
 import "./ProjectPlanning.css";
 
@@ -66,7 +67,7 @@ export function ProjectOverview({ project, model, edit, navigate }) {
     <header className="wm-overview-intro">
       <div>
         <h1>{project.name}</h1>
-        {project.description && <p>{project.description}</p>}
+        <ProjectDescription description={project.description} />
       </div>
       <img className="sq-public-overview-linty" src={linty} width="384" height="288" alt="Linty, the orange caterpillar" />
     </header>
@@ -78,8 +79,7 @@ export function ProjectOverview({ project, model, edit, navigate }) {
       <div className="wm-overview-metrics">
         <section className="wm-overview-completion" aria-label="Published progress">
           <h2>Published progress</h2>
-          <strong>{total ? `${Math.round(done / total * 100)}%` : "—"}</strong>
-          <Progress value={model.progress} label="Tickets marked done" />
+          <p>{done} / {total} marked done</p>
         </section>
         <dl>
           <div><dt>Outstanding work</dt><dd>{total - done}</dd><button type="button" className="wm-plan-link" onClick={() => navigate("backlog")}>Open backlog <span aria-hidden="true">→</span></button></div>

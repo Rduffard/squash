@@ -158,6 +158,15 @@ try {
   const emptyJourney = page.getByRole("region", { name: "Project journey", exact: true });
   await emptyJourney.getByRole("heading", { name: "No work items yet", exact: true }).waitFor();
   await emptyJourney.getByRole("button", { name: "Open work tree", exact: true }).waitFor();
+  assert.equal(await page.locator(".sq-project-description").count(), 0);
+  const hub = page.getByRole("navigation", { name: "Project workspaces" });
+  await hub.getByRole("link", { name: "Project Settings", exact: true }).waitFor();
+  assert.equal(await activeProject(page).getByRole("link", { name: "Management", exact: true }).count(), 0);
+  await page.goto(overviewPath + "/management");
+  await page.waitForURL(overviewPath);
+  await hub.getByRole("link", { name: "Work Tree", exact: true }).press("Enter");
+  await page.waitForURL(overviewPath + "/tree");
+  await page.goto(overviewPath);
   await screenshot(page, "01-empty-overview");
   await activeProject(page).getByRole("group", { name: "Engineering", exact: true })
     .getByRole("link", { name: "Work", exact: true }).click();
@@ -730,6 +739,15 @@ try {
   await milestoneDetail.getByText(planTask.title, { exact: true }).first().waitFor();
   await milestoneDetail.getByRole("button", { name: /Prepare the release/ }).waitFor();
   await milestoneDetail.getByText("1 of 4 work units verified", { exact: true }).waitFor();
+  assert.equal(await journey.getByText("Project progress", { exact: true }).count(), 0);
+  await milestoneDetail.getByText("25% verified", { exact: true }).waitFor();
+  const blockerQueue = page.getByRole("region", { name: "Blockers requiring attention" });
+  await blockerQueue.getByRole("button", { name: /Fix the release blocker/ }).waitFor();
+  assert.equal(await blockerQueue.getByRole("button", { name: /Work waiting for sign-off/ }).count(), 0);
+  await page.getByRole("region", { name: "Waiting on prerequisites", exact: true })
+    .getByRole("button", { name: /Work waiting for sign-off/ }).waitFor();
+  await page.getByRole("region", { name: "Awaiting QA", exact: true })
+    .getByRole("button", { name: /Validate a completed fix/ }).waitFor();
   await screenshot(page, "02-project-journey", true);
   await milestoneDetail.getByRole("button", { name: "Open milestone ticket", exact: true }).click();
   await dialog.getByRole("heading", { name: "Work item #" + dashboardMilestone.number, exact: true }).waitFor();
@@ -1098,6 +1116,13 @@ try {
   await joining.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
   assert.ok(await joining.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
 
+  const memberHub = joining.getByRole("navigation", { name: "Project workspaces" });
+  await memberHub.getByRole("link", { name: "Engineering work list" }).waitFor();
+  assert.equal(await memberHub.getByRole("link", { name: "Project Settings" }).count(), 0);
+  await joining.goto(fixtureOverview + "/settings");
+  await joining.getByText("Project settings are unavailable for your role.").waitFor();
+  await joining.goto(fixtureOverview + "/management");
+  await joining.waitForURL(fixtureOverview);
   await joining.getByRole("button", { name: "Open navigation", exact: true }).click();
   const joinedProject = activeProject(joining);
   await joinedProject.getByRole("link", { name: "Overview", exact: true }).waitFor();
@@ -1535,7 +1560,6 @@ try {
       await chart.getByRole("button", { name: /Pilot milestone, no due date/i }).waitFor();
       assert.equal(await chart.getByRole("button").count(), 2);
       assert.equal(await fixtureJourney.getByRole("progressbar", { name: "Verified project progress" }).count(), 0);
-      await fixtureJourney.getByText("No tracked work yet", { exact: true }).waitFor();
       assert.equal(await fixtureJourney.getByText("No delivery dates set", { exact: true }).count(), 0);
       assert.deepEqual(await chart.locator("time").evaluateAll(dates => dates.map(date => date.dateTime)), releaseDue ? [releaseDue] : []);
       assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
@@ -1557,6 +1581,49 @@ try {
       console.log(`Squash #130: ${scenario} roadmap dates and ticket drill-down passed on ${device}`);
     }
   }
+
+  const overviewDescription = "Read [fixture guide](https://example.com/guide).\n\n" +
+    "Background for this isolated project. ".repeat(10) + "End of project description.";
+  for (const [name, description] of [["Long hub fixture", overviewDescription], ["Short hub fixture", "Short description."]]) {
+    const response = await page.request.post(projectList, { headers: auth, data: { name, description } });
+    assert.equal(response.status(), 201, await response.text());
+    const { _id, slug } = await response.json();
+    const root = `${projectList}/${_id}/work`;
+    const objective = await page.request.post(root, { headers: auth, data: { title: "Verified objective", type: "objective" } });
+    assert.equal(objective.status(), 201, await objective.text());
+    const task = await page.request.post(root, { headers: auth, data: { title: "Verified task", parentId: (await objective.json()).id, status: "done" } });
+    assert.equal(task.status(), 201, await task.text());
+    for (const browserPage of [page, mobile]) {
+      await browserPage.goto(`${origin}/projects/${slug}`);
+      await browserPage.getByRole("heading", { name, exact: true }).waitFor();
+      await browserPage.getByText("All tracked work is verified. Work Tree is open for future planning.").waitFor();
+      await browserPage.getByRole("region", { name: "Completed achievements" }).getByText(/100% verified/).waitFor();
+      assert.equal(await browserPage.getByRole("progressbar", { name: "Verified project progress" }).count(), 0);
+      const descriptionRegion = browserPage.locator(".sq-project-description");
+      if (description === overviewDescription) {
+        const read = descriptionRegion.locator("summary");
+        assert.equal(await descriptionRegion.getByRole("link", { name: "fixture guide" }).count(), 0);
+        await read.press("Enter");
+        const guide = descriptionRegion.getByRole("link", { name: "fixture guide" });
+        assert.equal(await guide.getAttribute("href"), "https://example.com/guide");
+        await descriptionRegion.getByText(/End of project description/).waitFor();
+        await browserPage.keyboard.press("Tab");
+        assert.equal(await guide.evaluate(link => link === document.activeElement), true);
+        await browserPage.keyboard.press("Shift+Tab");
+        await read.press("Space");
+        assert.equal(await read.evaluate(summary => summary === document.activeElement), true);
+        assert.equal(await guide.count(), 0);
+        await read.click();
+      } else {
+        await descriptionRegion.getByText(description, { exact: true }).waitFor();
+        assert.equal(await descriptionRegion.locator("summary").count(), 0);
+      }
+      assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      await browserPage.getByRole("navigation", { name: "Project workspaces" }).getByRole("link", { name: "Work Tree" }).press("Enter");
+      await browserPage.waitForURL(`${origin}/projects/${slug}/tree`);
+    }
+  }
+  console.log("Squash #132: descriptions, scoped rollups, legacy routing, permissions and work queues passed");
 
   // The compatibility API has no release commands. Seed the versioned release
   // projection fields that the production API returns alongside verified work.

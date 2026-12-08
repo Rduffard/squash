@@ -28,7 +28,7 @@ function ExplorerLink({ label, icon: Icon, active, href, onClick }) {
 function ProjectViews({ view, folders, onToggle, onNavigate, hrefFor, canManage, openSettings, portfolio, publicSnapshot }) {
   const [[project, entries], ...disciplines] = explorerGroups;
   const projectLinks = entries.filter(([key]) =>
-    (key !== "management" || canManage && !publicSnapshot) && (!publicSnapshot || !isScheduleView(key)));
+    !publicSnapshot || !isScheduleView(key));
   function links(entries) {
     return entries.map(([key, label, Icon]) =>
       <ExplorerLink key={key} label={label} icon={Icon} active={view === key}

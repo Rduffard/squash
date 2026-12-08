@@ -97,7 +97,7 @@ function PublishedWorkspace({ project, model }) {
   const [search, setSearch] = useState("");
   const [priority, setPriority] = useState("");
   const requestedView = query.get("view");
-  const view = Object.hasOwn(labels, requestedView) && requestedView !== "management" && !isScheduleView(requestedView)
+  const view = Object.hasOwn(labels, requestedView) && !isScheduleView(requestedView)
     ? requestedView : "overview";
   const format = query.get("format") === "list" ? "list" : "board";
   const items = new Map(model.items.map(item => [item.id, item]));

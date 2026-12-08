@@ -1,7 +1,9 @@
 import React, { useId, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import ProjectDescription from "./ProjectDescription.jsx";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
-import { bugStatuses, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types, workTreeGroups } from "./workModel.js";
+import { bugsForQA, bugStatuses, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types, workTreeGroups } from "./workModel.js";
 import "./ProjectOverview.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -48,6 +50,9 @@ function summarize(model) {
   const scope = new Map(targets.map(item => [item.id, []]));
   const outstanding = active.filter(isOutstanding);
   const blocked = outstanding.filter(isBlocked).sort(comparePriority);
+  const waiting = outstanding.filter(item => !isBlocked(item) && hasUnmetPrerequisites(item)).sort(comparePriority);
+  const awaitingQA = outstanding.filter(item => !isBlocked(item) && !hasUnmetPrerequisites(item) &&
+    (item.type === "bug" ? bugsForQA.has(item.status) : item.discipline !== "qa" && item.status === "review")).sort(comparePriority);
   const defects = outstanding.filter(item => item.type === "bug" && !resolvedDefectStatuses.has(item.status)).sort(comparePriority);
   const assignments = outstanding.filter(item => !planningTypes.has(item.type)).sort(comparePriority);
   const deadlines = outstanding.filter(item => item.dueDate).sort(compareDates);
@@ -80,7 +85,7 @@ function summarize(model) {
   const activity = active.map(item => ({ item, time: Date.parse(item.updatedAt || item.createdAt) }))
     .filter(entry => Number.isFinite(entry.time)).sort((a, b) => b.time - a.time);
   const people = new Map((model.people || []).map(person => [person.id, person.name]));
-  return { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, defects, assignments, deadlines, activity, people };
+  return { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people };
 }
 
 function OverviewDate({ date }) {
@@ -99,6 +104,11 @@ function TextAction({ children, onClick }) {
   </button>;
 }
 
+function WorkspaceLink({ view, format, navigate, workspacePath, children }) {
+  if (!workspacePath) return <TextAction onClick={() => navigate(view, format)}>{children}</TextAction>;
+  return <Link className="sq-overview-action" to={workspacePath(view, format)}>{children}<ArrowRight size={15} aria-hidden="true" /></Link>;
+}
+
 function TicketLink({ item, edit, children }) {
   return <button type="button" className="sq-overview-ticket" onClick={() => edit(item)}>
     <span>#{item.number}</span><strong>{item.title}</strong>{children}
@@ -108,7 +118,7 @@ function TicketLink({ item, edit, children }) {
 function BlockerLinks({ item, items, edit }) {
   const dependencies = [...new Set([...(item.waitingOn || []), ...(item.revalidationIds || [])])]
     .map(id => items.get(id)).filter(Boolean);
-  const label = item.revalidationIds?.length ? "Revalidation required" : item.status === "blocked" ? "Blocked" : "Waiting on prerequisites";
+  const label = isBlocked(item) ? "Blocked" : item.revalidationIds?.length ? "Revalidation required" : "Waiting on prerequisites";
   return <div className="sq-overview-blocker">
     <span>{label}</span>
     {dependencies.slice(0, 3).map(dependency => <button type="button" key={dependency.id} onClick={() => edit(dependency)}
@@ -153,6 +163,11 @@ function BriefList({ entries, empty, render, expandLabel }) {
   </>;
 }
 
+function ScopedProgress({ item }) {
+  const { done, total } = item.progress;
+  return total ? Math.round(100 * done / total) + "% verified" : "No tracked work";
+}
+
 function TargetDetail({ item, detail, items, edit, today }) {
   const heading = useId();
   const complete = targetComplete(item);
@@ -174,6 +189,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
       <div className="sq-journey-detail-meta">
         <span>{item.dueDate ? <>{overdue ? "Overdue · " : complete ? "Planned due " : "Due "}<OverviewDate date={item.dueDate} /></> : "No due date"}</span>
         <span>{item.progress.total ? `${item.progress.done} of ${item.progress.total} work units verified` : "No tracked work in this scope"}</span>
+        {item.progress.total > 0 && <span><ScopedProgress item={item} /></span>}
         {item.releaseVersion && <span>{item.releaseDelivery ? <>Delivered <OverviewDate date={item.releaseDelivery.at.slice(0, 10)} /></>
           : "Delivery not recorded"}</span>}
       </div>
@@ -202,10 +218,10 @@ function TargetDetail({ item, detail, items, edit, today }) {
   </section>;
 }
 
-export default function ProjectOverview({ project, model, edit, navigate }) {
+export default function ProjectOverview({ project, model, edit, navigate, workspacePath }) {
   const today = todayFormat.format(new Date());
   const summary = useMemo(() => summarize(model), [model]);
-  const { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, defects, assignments, deadlines, activity, people } = summary;
+  const { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people } = summary;
   const [selectedId, setSelectedId] = useState(null);
   const currentIds = new Set([...milestones.items, ...releases.items].map(item => item.id));
   const defaultTarget = releases.items[0] || milestones.items[0] || targets.findLast(targetComplete) || targets[0];
@@ -215,6 +231,9 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
   const overdue = deadlines.filter(item => item.dueDate < today);
   const ownAssignments = assignments.filter(item => item.assigneeId && item.assigneeId === model.actorId);
   const surfacedWork = ownAssignments.length ? ownAssignments : assignments;
+  const objectives = active.filter(item => item.type === "objective" && !targetComplete(item));
+  const triage = defects.filter(item => item.status === "backlog");
+  const unassigned = assignments.filter(item => !item.assigneeId).length;
   const repo = /^[^/]+\/[^/]+$/.test(project.repoFullName || "") ? project.repoFullName.split("/").map(encodeURIComponent).join("/") : null;
 
   function focusSection(id) {
@@ -225,17 +244,27 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
 
   return <div className="sq-project-overview">
     <header className="sq-overview-intro">
-      <div><h1>{project.name}</h1>{project.description && <p>{project.description}</p>}</div>
+      <div><h1>{project.name}</h1><ProjectDescription description={project.description} /></div>
       {repo && <a href={`https://github.com/${repo}`}><GitBranch size={15} aria-hidden="true" /> GitHub repository <ArrowUpRight size={14} aria-hidden="true" /></a>}
     </header>
 
-    <ProjectJourney {...{ targets, targetDetails, currentIds, today, selected }} select={setSelectedId} progress={model.progress} empty={!active.length}
+    <nav className="sq-overview-links" aria-label="Project workspaces">
+      <WorkspaceLink view="tree" {...{ navigate, workspacePath }}>Work Tree</WorkspaceLink>
+      <WorkspaceLink view="engineering-work" format="list" {...{ navigate, workspacePath }}>Engineering work list</WorkspaceLink>
+      <WorkspaceLink view="qa-work" format="list" {...{ navigate, workspacePath }}>QA work list</WorkspaceLink>
+      <WorkspaceLink view="bugs" {...{ navigate, workspacePath }}>Bug triage</WorkspaceLink>
+      {model.canAddMembers && <WorkspaceLink view="settings" {...{ navigate, workspacePath }}>Project Settings</WorkspaceLink>}
+    </nav>
+
+    <ProjectJourney {...{ targets, targetDetails, currentIds, today, selected }} select={setSelectedId} empty={!active.length}
       onWorkTree={() => navigate("tree")}
       current={active.length > 0 && <dl className="sq-journey-current">
         <TargetLinks plan={releases} select={setSelectedId} selectedId={selected?.id} />
         <TargetLinks plan={milestones} select={setSelectedId} selectedId={selected?.id} />
       </dl>}
       detail={selected && <TargetDetail key={selected.id} item={selected} detail={targetDetails.get(selected.id)} {...{ items, edit, today }} />} />
+
+    {total > 0 && done === total && <p className="sq-overview-note">All tracked work is verified. Work Tree is open for future planning.</p>}
 
     {active.length > 0 && <>
       <div className="sq-overview-pulse" aria-label="Project status">
@@ -249,18 +278,28 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
         <div className="sq-overview-column">
           <div id="squash-project-blockers" className="sq-overview-anchor" tabIndex={-1}>
             <FocusSection heading="Blockers requiring attention" icon={CircleAlert}>
-              <BriefList entries={blocked} empty="No tickets are blocked."
+              <BriefList entries={blocked} empty="No tickets are blocked." expandLabel="blocked tickets"
                 render={item => <li key={item.id}><TicketLink {...{ item, edit }} /><BlockerLinks {...{ item, items, edit }} /></li>} />
             </FocusSection>
           </div>
+          <FocusSection heading="Waiting on prerequisites" icon={GitBranch}>
+            <BriefList entries={waiting} empty="No tickets are waiting on prerequisites." expandLabel="waiting tickets"
+              render={item => <li key={item.id}><TicketLink {...{ item, edit }} /><BlockerLinks {...{ item, items, edit }} /></li>} />
+          </FocusSection>
+          <FocusSection heading="Awaiting QA" icon={ListTodo}>
+            <BriefList entries={awaitingQA} empty="No Engineering tickets are awaiting QA." expandLabel="QA handoffs"
+              render={item => <li key={item.id}><TicketLink {...{ item, edit }} /><small><Status item={item} /></small></li>} />
+          </FocusSection>
           <FocusSection heading={ownAssignments.length ? "Assigned to you" : "Outstanding assignments"} icon={ListTodo}
             action={<TextAction onClick={() => navigate("backlog")}>Open backlog</TextAction>}>
+            <p className="sq-overview-note">{unassigned} unassigned</p>
             <BriefList entries={surfacedWork} empty="No outstanding delivery assignments."
               render={item => <li key={item.id}><TicketLink {...{ item, edit }} />
                 <small>{people.get(item.assigneeId) || "Unassigned"} · <Status item={item} /></small></li>} />
           </FocusSection>
           <div id="squash-project-defects" className="sq-overview-anchor" tabIndex={-1}>
             <FocusSection heading="Open defects" icon={Bug} action={<TextAction onClick={() => navigate("bugs")}>Open bugs</TextAction>}>
+              <p className="sq-overview-note">{triage.length} awaiting triage</p>
               <BriefList entries={defects} empty="No open defects."
                 render={item => <li key={item.id}><TicketLink {...{ item, edit }} />
                   <small><Status item={item} /> · {priorities[item.priority]} priority</small></li>} />
@@ -287,10 +326,15 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
                   <small data-tone={item.dueDate < today ? "alert" : undefined}>{item.dueDate < today ? "Overdue · " : "Due · "}<OverviewDate date={item.dueDate} /></small></li>} />
             </FocusSection>
           </div>
+          {objectives.length > 0 && <FocusSection heading="Planned objectives" icon={GitBranch}>
+            <BriefList entries={objectives} expandLabel="objectives" render={item => <li key={item.id}>
+              <TicketLink {...{ item, edit }} /><small><ScopedProgress item={item} /></small>
+            </li>} />
+          </FocusSection>}
           <FocusSection heading="Completed achievements" icon={Check} action={<TextAction onClick={() => navigate("tree")}>Open work tree</TextAction>}>
             <BriefList entries={[...audits, ...achievements]} empty="No verified releases, milestones, or objectives yet."
               render={item => <li key={item.id}><TicketLink {...{ item, edit }} /><small>{isRecordedAudit(item)
-                ? "Recorded audit · No delivery scope" : types[item.type] + " complete"}</small></li>} />
+                ? "Recorded audit · No delivery scope" : <>{types[item.type]} complete &middot; <ScopedProgress item={item} /></>}</small></li>} />
           </FocusSection>
           <FocusSection heading="Recent activity" icon={History}>
             <BriefList entries={activity} empty="No ticket activity yet."

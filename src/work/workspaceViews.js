@@ -1,10 +1,9 @@
-import { Bug, CalendarDays, ClipboardCheck, Columns3, GitBranch, LayoutDashboard, ListFilter, Settings2, Timer } from "lucide-react";
+import { Bug, CalendarDays, ClipboardCheck, Columns3, GitBranch, LayoutDashboard, ListFilter, Timer } from "lucide-react";
 import { bugsForQA, planningTypes } from "./workModel.js";
 
 export const explorerGroups = [
   ["Project", [
     ["overview", "Overview", LayoutDashboard],
-    ["management", "Management", Settings2],
     ["backlog", "Backlog", ListFilter],
     ["sprints", "Sprints", Timer],
     ["calendar", "Calendar", CalendarDays],
@@ -26,12 +25,12 @@ export const labels = Object.fromEntries(explorerGroups.flatMap(([group, links])
 export const isScheduleView = view => view === "sprints" || view === "calendar";
 
 export function workspaceView(key) {
+  if (key === "management") return "overview";
   return Object.hasOwn(labels, key) ? key : "engineering-work";
 }
 
 const workspacePaths = {
   overview: "",
-  management: "/management",
   backlog: "/backlog",
   sprints: "/sprints",
   calendar: "/calendar",
@@ -87,6 +86,7 @@ export function projectDestination(pathname) {
   const match = /^\/projects\/([a-z0-9-]+)(.*)$/.exec(pathname.replace(/\/$/, ""));
   if (!match) return null;
   const [, slug, path] = match;
+  if (path === "/management") return { slug, view: "overview" };
   const ticket = /^\/tickets\/([1-9]\d*)$/.exec(path);
   if (ticket) return { slug, view: "overview", ticketNumber: ticket[1] };
   const work = /^\/(engineering|qa)\/(board|list)$/.exec(path);
