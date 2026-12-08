@@ -14,7 +14,7 @@ export default function Kanban({ visible, items, people, edit, change, create, c
   const frame = useRef(0);
   const handoffsOnly = qa && publicPreview && !Array.from(items.values()).some(item =>
     item.type !== "bug" && item.discipline === "qa");
-  const lanes = qa ? (handoffsOnly ? qaHandoffLanes : { ...statuses, ...qaHandoffLanes }) : statuses;
+  const lanes = qa ? (handoffsOnly ? qaHandoffLanes : { ...statuses, ...qaHandoffLanes }) : { ...statuses, ...(visible.some(item => item.status === "in_qa") && { in_qa: qaHandoffLanes.in_qa }) };
   const rank = Object.keys(priorities);
 
   useLayoutEffect(() => {

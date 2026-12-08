@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
-import { accessDenied, canRecoverDraft, draftFor, isRecordedAudit, itemLabel, optionMap, parentTypes, planningTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
+import { accessDenied, canRecoverDraft, draftFor, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, optionMap, parentTypes, planningTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
 import "./ticketEditor.css";
 
 export function Select({ options, placeholder, disabledOption, ...props }) {
@@ -318,6 +318,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         (model.role === "owner" || selection.assigneeId === model.actorId);
       if (canRecordTime && draft.actualMinutes !== undefined &&
           (selection.actualMinutes ?? null) !== draft.actualMinutes) payload.actualMinutes = draft.actualMinutes;
+      if (id && model.role !== "owner") delete payload.prerequisiteIds;
       if (!model.supportsReleasePlanning || draft.type !== "release") {
         for (const key of ["releaseVersion", "releaseCodename", "releaseMode"]) delete payload[key];
       } else if (draft.releaseVersion || current?.releaseVersion || draft.releaseCodename) {
@@ -407,6 +408,12 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const parent = model.items.find(item => item.id === displayed.parentId);
   const prerequisites = (displayed.prerequisiteIds || []).map(key => others.find(item => item.id === key)).filter(Boolean);
 
+  const unmet = [...new Set([...(displayed.waitingOn || []), ...(displayed.revalidationIds || [])])];
+  const dependencyStatus = isBlocked(displayed) ? "Blocked" : displayed.revalidationIds?.length ? "Revalidation required"
+    : displayed.waitingOn?.length ? "Waiting on prerequisites" : isReadyToStart(displayed) ? "Ready to start" : null;
+  const canEditDependencies = !readOnly && (!id || model.role === "owner");
+  const prerequisiteOptions = others.filter(item => !item.archivedAt || draft.prerequisiteIds.includes(item.id));
+
   return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} subtitle={id ? displayed.title : undefined}
     onClose={dismiss} busy={busy} drawer>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
@@ -433,6 +440,23 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           })}>Revalidate</button>
         </>}
       </div>}
+      {section === "details" && id && (dependencyStatus || prerequisites.length > 0 || dependents.length > 0) && <section className="wm-ticket-copy">
+        <h3>Dependency readiness</h3>
+        {dependencyStatus && <p>{dependencyStatus}</p>}
+        {hasUnmetPrerequisites(displayed) && <ul aria-label="Outstanding prerequisites">
+          {unmet.map(key => {
+            const dependency = others.find(item => item.id === key);
+            return <li key={key}>{dependency ? relatedLink(dependency) : "Prerequisite unavailable"}</li>;
+          })}
+        </ul>}
+        {prerequisites.length > 0 && <ul aria-label="Direct prerequisites">
+          {prerequisites.map(item => <li key={item.id}>{relatedLink(item)}</li>)}
+        </ul>}
+        {dependents.length > 0 && <ul aria-label="Required by">
+          {dependents.map(item => <li key={item.id}>{relatedLink(item)}</li>)}
+        </ul>}
+        {!canEditDependencies && <p>Your current access does not allow prerequisite changes.</p>}
+      </section>}
       {validatingRecovered && <p className="wm-ticket-state" role="status">Draft recovered. Review your changes before submitting.</p>}
       {section === "details" && displayed.type === "release" && displayed.releaseVersion && <section className="wm-ticket-copy">
         <h3>Release delivery</h3>
@@ -548,11 +572,12 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
               onChange={event => field("actualMinutes", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>}
           <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
         </DetailsGroup>
-        <DetailsGroup title="Dependencies" count={draft.prerequisiteIds.length + dependents.length || undefined}>
+        {canEditDependencies && <DetailsGroup title="Dependencies" open={isBlocked(displayed) || hasUnmetPrerequisites(displayed) || undefined} count={draft.prerequisiteIds.length + dependents.length || undefined}>
           <fieldset className="wm-field-wide wm-fieldset">
             <legend>Prerequisites</legend>
-          {others.length ? <div className="wm-checklist">
-            {others.map(item => <label key={item.id} className="wm-check">
+          <p className="wm-muted">Save to apply link changes. Squash checks target validity, cycles, and readiness before saving.</p>
+          {prerequisiteOptions.length ? <div className="wm-checklist">
+            {prerequisiteOptions.map(item => <label key={item.id} className="wm-check">
               <input type="checkbox" checked={draft.prerequisiteIds.includes(item.id)} onChange={event =>
                 field("prerequisiteIds", event.target.checked ? [...draft.prerequisiteIds, item.id]
                   : draft.prerequisiteIds.filter(entry => entry !== item.id))} />
@@ -560,11 +585,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             </label>)}
           </div> : <p className="wm-muted">Add another work item to set a prerequisite.</p>}
           </fieldset>
-          {dependents.length > 0 && <div className="wm-field-wide wm-ticket-related">
-            <strong>Required by</strong>
-            <ul>{dependents.map(item => <li key={item.id}>{relatedLink(item)}</li>)}</ul>
-          </div>}
-        </DetailsGroup>
+        </DetailsGroup>}
         <DetailsGroup title="Acceptance criteria" count={draft.criteria.length || undefined}>
           <div className="wm-field-wide wm-ticket-criteria">
           {draft.criteria.map((criterion, index) => <div className="wm-criterion" key={index}>
@@ -622,10 +643,6 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             <ul>{displayed.criteria.map((criterion, index) => <li key={index}>
               <span className="wm-ticket-criterion-state">{criterion.done ? "Complete" : "Open"}</span> {criterion.text}
             </li>)}</ul>
-          </section>}
-          {(prerequisites.length > 0 || dependents.length > 0) && <section className="wm-ticket-copy"><h3>Dependencies</h3>
-            {prerequisites.length > 0 && <><p>Prerequisites</p><ul>{prerequisites.map(item => <li key={item.id}>{relatedLink(item)}</li>)}</ul></>}
-            {dependents.length > 0 && <><p>Required by</p><ul>{dependents.map(item => <li key={item.id}>{relatedLink(item)}</li>)}</ul></>}
           </section>}
         </>}
         {model.role === "owner" && !projectArchived && detail && <>

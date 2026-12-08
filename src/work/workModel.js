@@ -1,6 +1,6 @@
 export const statuses = {
   backlog: "Backlog", ready: "Ready", in_progress: "In Progress",
-  review: "Review", blocked: "Blocked", done: "Done",
+  review: "Ready for QA", blocked: "Blocked", done: "Done",
 };
 export const bugStatuses = {
   backlog: "Open / Triage", ready: "Ready for Dev", in_progress: "In Development",
@@ -53,11 +53,15 @@ export function isBacklogItem(item) {
 }
 
 export function isBlocked(item) {
-  return Boolean(!item.complete && (item.status === "blocked" || item.waitingOn.length || item.revalidationIds?.length));
+  return Boolean(!item.complete && item.status === "blocked");
+}
+
+export function hasUnmetPrerequisites(item) {
+  return Boolean(!item.complete && (item.waitingOn?.length || item.revalidationIds?.length));
 }
 
 export function isReadyToStart(item) {
-  return Boolean(!item.archivedAt && !item.complete && item.readyToStart && !isBlocked(item));
+  return Boolean(!item.archivedAt && !item.complete && item.readyToStart && !isBlocked(item) && !hasUnmetPrerequisites(item));
 }
 
 export function draftFor({ id, version, ...item } = {}) {

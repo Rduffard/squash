@@ -2,7 +2,7 @@ import React, { useId, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import { TicketPriority, TicketStatus, TicketType } from "./WorkTickets.jsx";
-import { disciplines, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types } from "./workModel.js";
+import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types } from "./workModel.js";
 import "./ProjectHierarchy.css";
 
 const priorityOrder = Object.keys(priorities).reverse();
@@ -50,7 +50,7 @@ function DependencyState({ item, items, edit, showsStatus }) {
   if (!label) return null;
 
   const blocked = isBlocked(item) && !item.archivedAt;
-  const ids = blocked ? [...new Set([...item.waitingOn, ...(item.revalidationIds || [])])] : [];
+  const ids = !item.archivedAt && hasUnmetPrerequisites(item) ? [...new Set([...item.waitingOn, ...(item.revalidationIds || [])])] : [];
   const dependencies = ids.map(id => items.get(id)).filter(Boolean);
   const showLabel = !showsStatus || label !== "Blocked";
   if (!showLabel && !ids.length) return null;
@@ -95,7 +95,7 @@ function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, can
       <h2>Outstanding work <span>{visible.length}</span></h2>
       {!publicPreview && visible.length > 0 && <div className="wm-queue-counts">
         <span><i data-tone="ready" aria-hidden="true" />{ready} ready to start</span>
-        <span><i data-tone="blocked" aria-hidden="true" />{blocked} blocked or waiting</span>
+        <span><i data-tone="blocked" aria-hidden="true" />{blocked} blocked</span>
       </div>}
     </header>
     {moveRank && rankFiltered && <p className="wm-empty" role="status">Clear filters other than priority to change backlog order.</p>}

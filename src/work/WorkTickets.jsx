@@ -1,7 +1,7 @@
 import React from "react";
 import { ArrowDown, ArrowUp, Bug, CheckSquare2, ChevronsUp, CircleDot, Equal, GitBranch, Layers, MoreHorizontal, Package, Flag } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
-import { bugStatuses, planningTypes, priorities, statuses, types } from "./workModel.js";
+import { bugStatuses, isBlocked, planningTypes, priorities, statuses, types } from "./workModel.js";
 
 const typeIcons = {
   bug: Bug, task: CheckSquare2, subtask: GitBranch, objective: Layers,
@@ -48,7 +48,7 @@ export function TicketCard({ item, people, items, edit, change, canEdit, canAssi
   const movable = item.type !== "bug" && canEdit && !(item.automaticCompletion && item.complete);
   const parent = items.get(item.parentId);
   return <article className="wm-card wm-ticket-card" data-selected={selected}
-    data-blocked={Boolean(!item.complete && (item.status === "blocked" || item.waitingOn.length || item.revalidationIds?.length))}
+    data-blocked={isBlocked(item)}
     draggable={Boolean(movable && !busy)} onDragStart={event => {
       if (!movable || busy) { event.preventDefault(); return; }
       event.dataTransfer.setData("application/x-squash-item", item.id);

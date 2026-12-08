@@ -1,6 +1,6 @@
 import React, { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select } from "./WorkEditor.jsx";
-import { accessDenied, bugsForQA, canEditTicket, canRecoverDraft, disciplines, isBacklogItem, isBlocked, isReadyToStart, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
+import { accessDenied, bugsForQA, canEditTicket, canRecoverDraft, disciplines, hasUnmetPrerequisites, isBacklogItem, isBlocked, isReadyToStart, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import { PortfolioExplorer } from "./ProjectExplorer.jsx";
@@ -152,13 +152,13 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const visible = model.items.filter(item =>
     (!backlog || isBacklogItem(item)) &&
     (!work ||
-      (item.type === "bug" ? (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress"].includes(item.status)) :
+      (item.type === "bug" ? (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress", "review", "in_qa"].includes(item.status)) :
         (item.discipline === "qa") === qa)) &&
     (showArchived || !item.archivedAt) &&
     (!searchText || matchesWorkQuery(item, searchText)) &&
     (!priority || item.priority === priority) &&
     (!assignee || (item.assigneeId || "unassigned") === assignee) &&
-    (!readiness || (readiness === "ready" ? isReadyToStart(item) : isBlocked(item))) &&
+    (!readiness || (readiness === "ready" ? isReadyToStart(item) : isBlocked(item) || hasUnmetPrerequisites(item))) &&
     (!shownDiscipline || (item.discipline || "engineering") === shownDiscipline) &&
     (!shownType || item.type === shownType) &&
     (!work || shownType || !planningTypes.has(item.type)));

@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
-import { bugStatuses, disciplines, hasOpenMilestoneCriteria, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types } from "./workModel.js";
+import { bugStatuses, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types } from "./workModel.js";
 import "./ProjectOverview.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -164,7 +164,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
         <span>{types[item.type]} · #{item.number}{item.releaseVersion && ` · ${item.releaseVersion}`}</span>
         <span data-tone={complete ? "done" : blocked || detail.blocked.length ? "alert" : undefined}>
           {complete ? item.releaseVersion ? "Delivered" : "Complete"
-            : criteriaPending ? "Required criteria pending" : blocked ? "Blocked or waiting" : detail.blocked.length ? "Scope has blockers"
+            : criteriaPending ? "Required criteria pending" : blocked ? "Blocked" : detail.blocked.length ? "Scope has blockers"
             : overdue ? "Overdue" : item.releaseVersion ? "Planned" : <Status item={item} />}
         </span>
       </div>
@@ -180,7 +180,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
       {item.parentId && items.has(item.parentId) && <div className="sq-journey-parent">
         <GitBranch size={14} aria-hidden="true" /><TicketLink item={items.get(item.parentId)} edit={edit} />
       </div>}
-      {blocked && <BlockerLinks {...{ item, items, edit }} />}
+      {(blocked || hasUnmetPrerequisites(item)) && <BlockerLinks {...{ item, items, edit }} />}
       <TextAction onClick={() => edit(item)}>Open {types[item.type].toLowerCase()} ticket</TextAction>
     </div>
     <div className="sq-journey-scope">
@@ -195,7 +195,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
     </div>
     <div className="sq-journey-scope">
       <h3>Blocked in this scope <span>{detail.blocked.length}</span></h3>
-      <BriefList entries={detail.blocked} empty="No blocked or waiting tickets in this scope." expandLabel="blocked tickets"
+      <BriefList entries={detail.blocked} empty="No blocked tickets in this scope." expandLabel="blocked tickets"
         render={entry => <li key={entry.id}><TicketLink item={entry} edit={edit} /><BlockerLinks item={entry} {...{ items, edit }} /></li>} />
     </div>
   </section>;
@@ -239,7 +239,7 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
     {active.length > 0 && <>
       <div className="sq-overview-pulse" aria-label="Project status">
         <button type="button" onClick={() => navigate("backlog")}><ListTodo size={19} aria-hidden="true" /><strong>{total - done}</strong><span>Outstanding work units</span><ArrowRight size={15} aria-hidden="true" /></button>
-        <button type="button" onClick={() => focusSection("squash-project-blockers")}><CircleAlert size={19} aria-hidden="true" /><strong>{blocked.length}</strong><span>Blocked or waiting</span><ArrowDownRight size={15} aria-hidden="true" /></button>
+        <button type="button" onClick={() => focusSection("squash-project-blockers")}><CircleAlert size={19} aria-hidden="true" /><strong>{blocked.length}</strong><span>Blocked tickets</span><ArrowDownRight size={15} aria-hidden="true" /></button>
         <button type="button" onClick={() => focusSection("squash-project-defects")}><Bug size={19} aria-hidden="true" /><strong>{defects.length}</strong><span>Open defects</span><ArrowDownRight size={15} aria-hidden="true" /></button>
         <button type="button" onClick={() => focusSection("squash-project-deadlines")}><CalendarDays size={19} aria-hidden="true" /><strong>{overdue.length}</strong><span>Overdue tickets</span><ArrowDownRight size={15} aria-hidden="true" /></button>
       </div>
@@ -248,7 +248,7 @@ export default function ProjectOverview({ project, model, edit, navigate }) {
         <div className="sq-overview-column">
           <div id="squash-project-blockers" className="sq-overview-anchor" tabIndex={-1}>
             <FocusSection heading="Blockers requiring attention" icon={CircleAlert}>
-              <BriefList entries={blocked} empty="No tickets are blocked or waiting."
+              <BriefList entries={blocked} empty="No tickets are blocked."
                 render={item => <li key={item.id}><TicketLink {...{ item, edit }} /><BlockerLinks {...{ item, items, edit }} /></li>} />
             </FocusSection>
           </div>

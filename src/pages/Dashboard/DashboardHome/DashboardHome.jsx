@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { ArrowRight, CalendarDays, CircleAlert, ClipboardCheck, CodeXml, History, ListTodo } from "lucide-react";
 import { Link } from "react-router-dom";
 import ProjectIcon from "../../../work/ProjectIcon.jsx";
-import { bugsForQA, bugStatuses, canEditTicket, isReadyToStart, isRecordedAudit, priorities, statuses, types } from "../../../work/workModel.js";
+import { bugsForQA, bugStatuses, canEditTicket, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, priorities, statuses, types } from "../../../work/workModel.js";
 import { projectPath, ticketPath, ticketWorkspace } from "../../../work/workspaceViews.js";
 import "./DashboardHome.css";
 
@@ -20,8 +20,8 @@ function isOutstanding(item) {
 }
 
 function blockedState(item) {
+  if (isBlocked(item)) return "Blocked";
   if (item.revalidationIds?.length) return "Revalidation required";
-  if (item.status === "blocked") return "Blocked";
   return item.waitingOn?.length ? "Waiting on prerequisites" : "";
 }
 
@@ -127,7 +127,8 @@ export function MyWork({ projects, graphs, actorId, loading, refreshing, loadErr
   const awaitsValidation = ({ item, role }) => ["owner", "qa"].includes(role) && item.type === "bug" && bugsForQA.has(item.status);
   const validations = visible.filter(awaitsValidation).sort(comparePriority);
   const related = visible.filter(entry => entry.assigned || awaitsValidation(entry));
-  const blocked = related.filter(({ item }) => blockedState(item)).sort(comparePriority);
+  const blocked = related.filter(({ item }) => isBlocked(item)).sort(comparePriority);
+  const waiting = related.filter(({ item }) => !isBlocked(item) && hasUnmetPrerequisites(item)).sort(comparePriority);
   const deadlines = related.filter(({ item }) => item.dueDate)
     .sort((a, b) => a.item.dueDate.localeCompare(b.item.dueDate) || comparePriority(a, b));
   const today = new Intl.DateTimeFormat("sv-SE").format(new Date());
@@ -158,7 +159,7 @@ export function MyWork({ projects, graphs, actorId, loading, refreshing, loadErr
     </header>
     <div id={attentionId} hidden={!showAttention}>
       <DashboardPanel title="Needs attention" icon={CircleAlert}>
-        <p role="status">{blocked.length} blocked or waiting · {dueNow} due today or overdue</p>
+        <p role="status">{blocked.length} blocked · {dueNow} due today or overdue</p>
         <DashboardList entries={needsAttention} empty="No urgent work notifications." label="work notifications"
           render={entry => <WorkRow key={keyFor(entry)} entry={entry} tone="attention"
             badge={blockedState(entry.item) || (entry.item.dueDate < today ? "Overdue" : "Due today")}
@@ -176,7 +177,8 @@ export function MyWork({ projects, graphs, actorId, loading, refreshing, loadErr
         {list("Ready to start", ListTodo, ready, "No assigned tickets are ready to start.", () => "Ready to start")}
         {list("Bug corrections", CodeXml, corrections, "No bug corrections are assigned to you.")}
         {list("Bug validations", ClipboardCheck, validations, "No bugs are awaiting validation in projects where you can perform QA.")}
-        {list("Blocked or waiting", CircleAlert, blocked, "No relevant tickets are blocked or waiting.")}
+        {list("Blocked tickets", CircleAlert, blocked, "No relevant tickets are blocked.")}
+        {list("Waiting on prerequisites", ListTodo, waiting, "No outstanding prerequisites.")}
         {list("Deadlines", CalendarDays, deadlines, "No deadlines on your outstanding work.", item => item.dueDate < today ? "Overdue" : "Due")}
       </div>}
   </section>;
@@ -192,7 +194,7 @@ export default function DashboardHome({ projects = [], graphs = {}, actorId, loa
     .map(item => ({ item, project, assignee: graphs[project._id].actorId || actorId })));
   const outstanding = allWork.filter(({ item }) => isOutstanding(item));
   const assigned = outstanding.filter(({ item, assignee }) => item.assigneeId && item.assigneeId === assignee).sort(comparePriority);
-  const blockers = outstanding.filter(({ item }) => blockedState(item)).sort(comparePriority);
+  const blockers = outstanding.filter(({ item }) => isBlocked(item)).sort(comparePriority);
   const deadlines = outstanding.filter(({ item }) => item.dueDate || item.type === "milestone")
     .sort((a, b) => (a.item.dueDate || "9999").localeCompare(b.item.dueDate || "9999"));
   const activity = allWork.map(entry => ({
@@ -232,8 +234,8 @@ export default function DashboardHome({ projects = [], graphs = {}, actorId, loa
               render={entry => <WorkRow key={keyFor(entry)} entry={entry} badge={blockedState(entry.item) || statusOf(entry.item)}
                 tone={blockedState(entry.item) ? "attention" : undefined} />} />
           </DashboardPanel>
-          <DashboardPanel title="Blocked or waiting" icon={CircleAlert}>
-            <DashboardList label="blocked tickets" entries={blockers} empty={emptyStatus || "No blocked tickets or outstanding prerequisites."}
+          <DashboardPanel title="Blocked tickets" icon={CircleAlert}>
+            <DashboardList label="blocked tickets" entries={blockers} empty={emptyStatus || "No blocked tickets."}
               render={entry => <WorkRow key={keyFor(entry)} entry={entry} badge={blockedState(entry.item)} tone="attention" />} />
           </DashboardPanel>
           <DashboardPanel title="Deadlines and milestones" icon={CalendarDays}>

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { isBacklogItem, isBlocked, priorities } from "./workModel.js";
+import { hasUnmetPrerequisites, isBacklogItem, isBlocked, priorities } from "./workModel.js";
 
 const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const isoDate = new Intl.DateTimeFormat("sv-SE");
@@ -60,8 +60,9 @@ export default function ProjectManagement({ model, people, open, navigate }) {
   const triage = actionable.filter(item => item.type === "bug" && item.status === "backlog").sort(comparePriority);
   const overdue = actionable.filter(item => item.assigneeId && item.dueDate && item.dueDate < today).sort(compareDue);
   const blockers = active.filter(isBlocked).sort(comparePriority);
+  const waiting = active.filter(item => !isBlocked(item) && hasUnmetPrerequisites(item)).sort(comparePriority);
   const releases = active.filter(item => item.type === "release" && !item.releaseDelivery &&
-    (item.releaseVersion ? !item.releaseReady || item.dueDate && item.dueDate < today : isBlocked(item)))
+    (item.releaseVersion ? !item.releaseReady || item.dueDate && item.dueDate < today : isBlocked(item) || hasUnmetPrerequisites(item)))
     .sort(compareDue);
 
   return <div className="sq-project-overview"><div className="sq-overview-columns">
@@ -72,13 +73,15 @@ export default function ProjectManagement({ model, people, open, navigate }) {
     <Queue title="Overdue assignments" entries={overdue} empty="No outstanding assignments are overdue."
       action="Open backlog" destination="backlog" detail={item => <>{people[item.assigneeId] || "Assigned"} · <DueDate value={item.dueDate} /></>}
       {...{ open, navigate }} />
-    <Queue title="Blockers" entries={blockers} empty="No work is blocked or waiting."
-      action="Open work tree" destination="tree" detail={item => item.revalidationIds?.length ? "Revalidation required"
-        : item.status === "blocked" ? "Blocked" : "Waiting on prerequisites"} {...{ open, navigate }} />
+    <Queue title="Blockers" entries={blockers} empty="No work is blocked."
+      action="Open work tree" destination="tree" detail={() => "Blocked"} {...{ open, navigate }} />
+    <Queue title="Waiting on prerequisites" entries={waiting} empty="No outstanding prerequisites."
+      action="Open work tree" destination="tree" detail={item => item.revalidationIds?.length
+        ? "Revalidation required" : "Prerequisites outstanding"} {...{ open, navigate }} />
     <Queue title="Release risks" entries={releases} empty="No planned releases are overdue or awaiting readiness."
       action="Open work tree" destination="tree" detail={item => <>
         {item.releaseVersion && `${item.releaseVersion} · `}
-        {item.releaseVersion ? item.releaseReady ? "Ready to deliver" : "Readiness pending" : "Blocked"}
+        {item.releaseVersion ? item.releaseReady ? "Ready to deliver" : "Readiness pending" : isBlocked(item) ? "Blocked" : "Waiting on prerequisites"}
         {item.dueDate && <> · {item.dueDate < today ? "Overdue " : "Due "}<DueDate value={item.dueDate} /></>}
       </>} {...{ open, navigate }} />
   </div></div>;

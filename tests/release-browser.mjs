@@ -841,7 +841,7 @@ try {
   await actionableLink("Ready to start", readyAssignment.title).waitFor();
   await actionableLink("Bug corrections", bugCorrection.title).waitFor();
   assert.equal(await actionableLink("Ready to start", dashboardTicket.title).count(), 0);
-  await actionableLink("Blocked or waiting", dashboardTicket.title).waitFor();
+  await actionableLink("Blocked tickets", dashboardTicket.title).waitFor();
   await actionableLink("Deadlines", dashboardTicket.title).getByText("Overdue", { exact: true }).waitFor();
   const validate = actionableLink("Bug validations", bugValidation.title);
   await validate.waitFor();
@@ -859,7 +859,7 @@ try {
   assert.equal(await dashboardProjectLink.getAttribute("href"), new URL(overviewPath).pathname);
   const assigned = actionableLink("Assigned to you", dashboardTicket.title);
   await assigned.waitFor();
-  await actionableLink("Blocked or waiting", dashboardTicket.title).waitFor();
+  await actionableLink("Blocked tickets", dashboardTicket.title).waitFor();
   const deadlineLink = actionableLink("Deadlines and milestones", dashboardMilestone.title);
   await deadlineLink.waitFor();
   await actionableLink("Recent activity", historicalTitle).waitFor();
