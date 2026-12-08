@@ -51,7 +51,7 @@ In Sprints, project owners can create date ranges and assign Tasks, Subtasks, an
 
 ## Local development and release
 
-Set `VITE_API_BASE_URL` in a frontend `.env` file to point at a running [Crossworld backend](https://github.com/Rduffard/crossworld_backend). Then run:
+Set `VITE_API_BASE_URL` in a frontend `.env` file to point at a running [Crossworld backend](https://github.com/Rduffard/crossworld_backend_mern). Then run:
 
 ```sh
 npm ci
