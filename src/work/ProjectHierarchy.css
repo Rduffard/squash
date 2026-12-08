@@ -106,6 +106,8 @@
 .wm-tree-row[data-type="milestone"] .wm-structure-title { font-size: .93rem; }
 .wm-tree-row .wm-structure-identity { grid-column: 2; grid-row: 1; }
 .wm-tree-state { grid-column: 3; display: grid; align-content: center; gap: 2px; }
+.wm .wm-tree-action { color: var(--wm-accent); min-height: 28px; justify-self: start; }
+.wm .wm-tree-action:hover { color: var(--wm-ink); }
 .wm-tree-rollup { grid-column: 4; display: grid; gap: 4px; color: var(--wm-muted); font-size: .7rem; font-variant-numeric: tabular-nums; }
 .wm-tree-rollup progress { appearance: none; width: 100%; height: 4px; overflow: hidden; border: 0; border-radius: 999px; background: var(--wm-line); }
 .wm-tree-rollup progress::-webkit-progress-bar { background: var(--wm-line); }
@@ -137,5 +139,6 @@
 @media (pointer: coarse) {
   .wm .wm-structure-title { min-height: 36px; padding-block: 5px; }
   .wm .wm-structure-icon, .wm .wm-queue-priority select, .wm .wm-structure-head .wm-actions button { min-height: 44px; }
+  .wm .wm-tree-action { min-height: 44px; }
   .wm .wm-queue-rank button { min-width: 44px; min-height: 44px; }
 }

@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
-import { bugStatuses, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types } from "./workModel.js";
+import { bugStatuses, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types, workTreeGroups } from "./workModel.js";
 import "./ProjectOverview.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -36,14 +36,15 @@ function currentTargets(targets, type) {
 function summarize(model) {
   const items = new Map(model.items.map(item => [item.id, item]));
   const active = model.items.filter(item => !item.archivedAt && !item.removedAt);
-  const delivery = active.filter(item => deliveryTypes.has(item.type) && !isRecordedAudit(item));
-  const releasesById = new Map(delivery.filter(item => item.type === "release").map(item => [item.id, []]));
-  for (const item of delivery) {
-    if (item.type === "milestone") releasesById.get(item.parentId)?.push(item);
+  const groups = workTreeGroups(active);
+  const targets = [];
+  function collectTargets(parent) {
+    for (const item of groups.get(parent) || []) {
+      if (deliveryTypes.has(item.type) && !isRecordedAudit(item)) targets.push(item);
+      collectTargets(item.id);
+    }
   }
-  // Match Work Tree: walk the project model in sibling order, with milestones under their release.
-  const targets = delivery.filter(item => !releasesById.has(item.parentId))
-    .flatMap(item => [item, ...(releasesById.get(item.id) || [])]);
+  collectTargets(null);
   const scope = new Map(targets.map(item => [item.id, []]));
   const outstanding = active.filter(isOutstanding);
   const blocked = outstanding.filter(isBlocked).sort(comparePriority);

@@ -32,6 +32,23 @@ export const parentTypes = {
   subtask: ["task", "bug"],
 };
 export const planningTypes = new Set(["release", "milestone", "objective"]);
+export const canPlanRoadmap = model => model.role === "owner" || model.canPlanRoadmap === true;
+
+export function workTreeGroups(items) {
+  const ids = new Set(items.map(item => item.id));
+  const groups = new Map();
+  for (const item of items) {
+    const parent = ids.has(item.parentId) ? item.parentId : null;
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push(item);
+  }
+  const order = item => planningTypes.has(item.type) ? item.roadmapOrder ?? Infinity : Infinity;
+  for (const siblings of groups.values()) {
+    siblings.sort((a, b) => order(a) - order(b) || a.number - b.number);
+  }
+  return groups;
+}
+
 export const itemLabel = item => "#" + item.number + " " + item.title;
 
 export function hasOpenMilestoneCriteria(item) {
@@ -70,6 +87,7 @@ export function draftFor({ id, version, ...item } = {}) {
     title: item.title || "", description: item.description || "",
     type: item.type || "task", status: item.status || "backlog", priority: item.priority || "medium",
     parentId: item.parentId || null,
+    ...(planningTypes.has(item.type) && { roadmapOrder: item.roadmapOrder ?? null }),
     assigneeId: item.assigneeId || null, discipline: item.discipline || "engineering",
     ...(item.type === "bug" && {
       reproduction: item.reproduction || "", expected: item.expected || "", actual: item.actual || "",
@@ -87,7 +105,7 @@ export const optionMap = (items, name = itemLabel) =>
    Object.fromEntries(items.map(item => [item.id, name(item)]));
 
 export function canEditTicket(model, item) {
-  return model.role === "owner" || (model.role === "qa" && item.type === "bug") ||
+  return model.role === "owner" || (canPlanRoadmap(model) && planningTypes.has(item.type)) || (model.role === "qa" && item.type === "bug") ||
     (item.assigneeId === model.actorId && !planningTypes.has(item.type) &&
       (model.role === "worker" || model.role === "qa" && item.discipline === "qa"));
 }
@@ -96,9 +114,11 @@ export function canRecoverDraft(model, snapshot) {
   if (!model?.actorId || model.actorId !== snapshot.actorId) return false;
   if (model.role === "owner") return true;
   if (!["worker", "qa"].includes(model.role)) return false;
+  if (!snapshot.id && planningTypes.has(snapshot.draft.type)) return canPlanRoadmap(model);
   if (!snapshot.id) return model.role === "worker" || snapshot.draft.type === "bug" || snapshot.draft.discipline === "qa";
   const item = model.items.find(item => item.id === snapshot.id);
-  return Boolean(item && canEditTicket(model, item));
+  return Boolean(item && (canEditTicket(model, item) ||
+    ((snapshot.editingSection || snapshot.section) === "scope" && canPlanRoadmap(model) && ["task", "bug"].includes(item.type))));
 }
 
 export function accessDenied(error) {

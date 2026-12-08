@@ -2,7 +2,7 @@ import React, { useId, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import { TicketPriority, TicketStatus, TicketType } from "./WorkTickets.jsx";
-import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types } from "./workModel.js";
+import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types, workTreeGroups } from "./workModel.js";
 import "./ProjectHierarchy.css";
 
 const priorityOrder = Object.keys(priorities).reverse();
@@ -146,17 +146,10 @@ function hierarchyGroups(visible, all, items) {
     for (let current = item; current && !included.has(current.id); current = items.get(current.parentId)) included.add(current.id);
   }
 
-  const groups = new Map();
-  for (const item of all) {
-    if (!included.has(item.id)) continue;
-    const parent = included.has(item.parentId) ? item.parentId : null;
-    if (!groups.has(parent)) groups.set(parent, []);
-    groups.get(parent).push(item);
-  }
-  return groups;
+  return workTreeGroups(all.filter(item => included.has(item.id)));
 }
 
-function PlanningTree({ visible, all, items, edit, create, publicPreview, canCreatePlanning, filtered }) {
+function PlanningTree({ visible, all, items, edit, create, publicPreview, canCreatePlanning, canEdit, canEditScope, filtered }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [filteredCollapsed, setFilteredCollapsed] = useState(() => new Set());
   const [closed, setClosed] = filtered ? [filteredCollapsed, setFilteredCollapsed] : [collapsed, setCollapsed];
@@ -196,6 +189,7 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
               {!publicPreview && !planningTypes.has(item.type) && <span>{disciplines[item.discipline] || disciplines.engineering}</span>}
               {depth > 6 && <TicketLink item={items.get(parentId)} edit={edit} detail="Open parent" />}
               {item.releaseVersion && <span>{item.releaseVersion}{item.releaseCodename ? ` · ${item.releaseCodename}` : ""}</span>}
+              {canEdit?.(item) && item.roadmapOrder != null && <span>Order {item.roadmapOrder}</span>}
               {item.dueDate && <span>Due <DueDate date={item.dueDate} /></span>}
               {blockedCount > 0 && <span className="wm-tree-blocked">{blockedCount} blocked {blockedCount === 1 ? "ticket" : "tickets"}</span>}
             </TicketIdentity>
@@ -206,6 +200,12 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
                 <span>{item.releaseReady ? "Ready to deliver" : "Readiness pending"}</span>
                 <span>{item.releaseDelivery ? <>Delivered <DueDate date={item.releaseDelivery.at.slice(0, 10)} /></> : "Delivery not recorded"}</span>
               </div>}
+              {!publicPreview && item.type === "release" && <button type="button" className="wm-structure-link wm-tree-action"
+                aria-label={"Release details for " + itemLabel(item)} onClick={() => edit(item, "release")}>Release details</button>}
+              {canEditScope && !item.archivedAt && ["task", "bug"].includes(item.type) && <button type="button" className="wm-structure-link wm-tree-action"
+                aria-label={"Edit scope for " + itemLabel(item)} onClick={() => edit(item, "scope")}>Edit scope</button>}
+              {canEdit?.(item) && planningTypes.has(item.type) && <button type="button" className="wm-structure-link wm-tree-action"
+                aria-label={"Edit plan for " + itemLabel(item)} onClick={() => edit(item, "plan")}>Edit plan</button>}
             </div>
             {rollup && <div className="wm-tree-rollup">
               {item.progress.total ? <>
@@ -235,6 +235,7 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
         {canCreatePlanning && create && <>
           <button type="button" onClick={() => create({ type: "release" })}>Add release</button>
           <button type="button" onClick={() => create({ type: "milestone" })}>Add milestone</button>
+          <button type="button" onClick={() => create({ type: "objective" })}>Add objective</button>
         </>}
       </div>
     </header>

@@ -45,6 +45,8 @@ Project owners can move active work up or down within its existing Backlog prior
 
 The ticket types are Release, Milestone, Objective, Task, Subtask and Bug. New releases are top-level. Milestones may be top-level or belong to a release. Objectives group work, Tasks can contain Tasks and Bugs, and Subtasks require a Task or Bug parent. The package exports the shared Work Management component and authenticated API client for integrations.
 
+Use **Edit plan** in Work Tree to update a release, milestone, or objective. Smaller roadmap order values appear first among siblings, with unranked items afterward. Overview follows the same hierarchy order. **Edit scope** changes the planning parent of an actionable ticket, and **Release details** opens readiness and delivery information.
+
 Add a release in the Work Tree and enter a version and optional codename. Set a due date for a scheduled release. A release on scope completion can stay undated. Move unfinished work to a later release by editing its parent. After verification of scope and criteria, record actual delivery with evidence from the release drawer. The History tab keeps the scope and evidence used at delivery.
 
 In Sprints, project owners can create date ranges and assign Tasks, Subtasks, and Bugs. Each ticket may belong to one sprint. Select the next sprint and add a ticket to carry it forward. The ticket keeps its existing Work Tree parent, release scope, and history. Calendar shows ticket deadlines and start dates, dated milestones and releases, recorded release delivery, and sprint ranges with links to scheduled tickets. Choose a day to narrow the agenda or show the full month.
@@ -59,6 +61,8 @@ npm run dev
 npm run lint
 npm run build
 ```
+
+For the Work Tree planning regression, start the native disposable ASP.NET/PostgreSQL fixture described in the Crossworld backend README. Enable lifecycle writes and give fixture actor 2 a planning grant on project `100000000000000000000001`. Set `SQUASH_ROADMAP_API` to the fixture API origin and run `node --test tests/roadmap-browser.mjs`. The test uses synthetic authentication and writes only to that fixture.
 
 The browser regression suite uses the pinned release backend, a disposable MongoDB replica set and Playwright Chromium. Set `SQUASH_BACKEND_DIR` to the backend checkout and run `npm run test:browser`. The [release workflow](.github/workflows/deploy.yml) provisions these dependencies and deploys after the tests and production backend revision check pass.
 

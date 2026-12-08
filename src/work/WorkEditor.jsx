@@ -120,6 +120,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const [detailError, setDetailError] = useState("");
   const [detailRequest, setDetailRequest] = useState(0);
   const [section, setSection] = useState(recovered?.section || selection.section || "details");
+  const editingSection = useRef(recovered?.editingSection || section);
   const [labels, setLabels] = useState(() => recovered?.labels ?? (selection.labels || []).join(", "));
   const [comment, setComment] = useState(recovered?.comment || "");
   const [deliveryEvidence, setDeliveryEvidence] = useState("");
@@ -145,7 +146,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
 
   useLayoutEffect(() => {
     if (!onDraft || !model.actorId) return;
-    onDraft(retainedDraft ? { actorId: model.actorId, id, draft, labels, comment, section, verification } : null, id || "new");
+    onDraft(retainedDraft ? { actorId: model.actorId, id, draft, labels, comment, section, editingSection: editingSection.current, verification } : null, id || "new");
   }, [comment, draft, id, labels, model.actorId, onDraft, retainedDraft, section, verification]);
 
   async function request(path, options = {}) {
@@ -227,6 +228,10 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const parentOptions = historicalParent ? [historicalParent] : parents;
   const archivedAt = Object.hasOwn(detail || {}, "archivedAt") ? detail.archivedAt : current?.archivedAt;
   const readOnly = Boolean(projectArchived || archivedAt || selection.editable === false);
+  const scope = section === "scope";
+  const scopeParents = parents.filter(item => planningTypes.has(item.type));
+  const otherScopeParent = others.find(item => item.id === draft.parentId && !scopeParents.includes(item));
+  const plan = section === "plan" || (model.role !== "owner" && planningTypes.has(draft.type));
   const bug = draft.type === "bug";
   const typeOptions = id ? types : selection.creationTypes || types;
   const linkedBugs = id ? others.filter(item => item.testingTaskId === id) : [];
@@ -339,6 +344,19 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "actualMinutes"].includes(key)) delete payload[key];
         }
       }
+      if (!planningTypes.has(draft.type) || model.canPlanRoadmap !== true) delete payload.roadmapOrder;
+      if (scope) {
+        for (const key of Object.keys(payload)) {
+          if (key !== "parentId" && key !== "version") delete payload[key];
+        }
+      } else if (plan) {
+        const fields = ["version", "title", "description", "status", "criteria", "parentId",
+          "startDate", "dueDate", "roadmapOrder", "releaseVersion", "releaseCodename", "releaseMode"];
+        if (!id) fields.push("type");
+        for (const key of Object.keys(payload)) {
+          if (!fields.includes(key)) delete payload[key];
+        }
+      }
       if (!id) {
         const operation = { id: crypto.randomUUID(), startedAt: Date.now(), payload };
         remember(operation);
@@ -401,7 +419,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
     });
   }
 
-  const showsForm = section === "details" && !pending && !readOnly;
+  const showsForm = (scope || section === "plan" || (section === "details" && !selection.scopeOnly)) && !pending && !readOnly;
   const displayed = current || selection;
   const scheduledRelease = model.supportsReleasePlanning && draft.type === "release" && draft.releaseMode === "scheduled";
   const outcome = displayed.type === "bug" ? bugStatuses : statuses;
@@ -411,15 +429,25 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const unmet = [...new Set([...(displayed.waitingOn || []), ...(displayed.revalidationIds || [])])];
   const dependencyStatus = isBlocked(displayed) ? "Blocked" : displayed.revalidationIds?.length ? "Revalidation required"
     : displayed.waitingOn?.length ? "Waiting on prerequisites" : isReadyToStart(displayed) ? "Ready to start" : null;
-  const canEditDependencies = !readOnly && (!id || model.role === "owner");
+  const canEditDependencies = !plan && !selection.scopeOnly && !readOnly && (!id || model.role === "owner");
   const prerequisiteOptions = others.filter(item => !item.archivedAt || draft.prerequisiteIds.includes(item.id));
 
   return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} subtitle={id ? displayed.title : undefined}
     onClose={dismiss} busy={busy} drawer>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
-      {[["details", "Details"], ["discussion", "Discussion"], ...(selection.type === "bug" || selection.discipline === "qa" ? [["verification", "Verification"]] : []), ["history", "History"]].map(([key, name]) =>
+      {[["details", "Details"],
+        ...(!readOnly && planningTypes.has(displayed.type) ? [["plan", "Plan"]] : []),
+        ...(displayed.type === "release" ? [["release", "Release details"]] : []),
+        ...(selection.section === "scope" ? [["scope", "Planning scope"]] : []),
+        ["discussion", "Discussion"], ...(selection.type === "bug" || selection.discipline === "qa" ? [["verification", "Verification"]] : []), ["history", "History"]].map(([key, name]) =>
         <button type="button" key={key} aria-pressed={section === key} onClick={() => {
-          setSection(key);
+          const edits = ["details", "scope", "plan"].includes(key);
+          if (edits && key !== editingSection.current && editedDetails) {
+            setError("Save or discard your edits before changing the editing section.");
+          } else {
+            if (edits) editingSection.current = key;
+            setSection(key);
+          }
           body.current.scrollTop = 0;
         }}>{name}</button>)}
     </nav>}
@@ -427,7 +455,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       {error && <p className="wm-error" role="alert">{error}</p>}
       {detailError && <p className="wm-error" role="alert">{detailError} <button type="button"
         onClick={() => setDetailRequest(value => value + 1)}>Retry loading ticket</button></p>}
-      {section === "details" && current && !current.releaseVersion && (current.complete || current.status === "done") && <div className="wm-actions wm-ticket-state">
+      {section === "details" && !selection.scopeOnly && current && !current.releaseVersion && (current.complete || current.status === "done") && <div className="wm-actions wm-ticket-state">
         <span>{current.complete ? "Verified complete" : isRecordedAudit(current)
           ? "Recorded audit · No delivery scope" : "Historical Done"}</span>
         {!!current.revalidationIds?.length && <>
@@ -458,14 +486,14 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         {!canEditDependencies && <p>Your current access does not allow prerequisite changes.</p>}
       </section>}
       {validatingRecovered && <p className="wm-ticket-state" role="status">Draft recovered. Review your changes before submitting.</p>}
-      {section === "details" && displayed.type === "release" && displayed.releaseVersion && <section className="wm-ticket-copy">
+      {(section === "release" || section === "details") && displayed.type === "release" && displayed.releaseVersion && <section className="wm-ticket-copy">
         <h3>Release delivery</h3>
         <p>{displayed.releaseVersion}{displayed.releaseCodename ? ` · ${displayed.releaseCodename}` : ""} · {
           displayed.releaseMode === "scheduled" ? "Scheduled" : "On scope completion"}</p>
         <p>{displayed.releaseReady ? "Ready to deliver" : "Scope or milestone criteria outstanding"}</p>
         <p>{displayed.releaseDelivery ? <>Delivered <time dateTime={displayed.releaseDelivery.at}>
           {formatDate(displayed.releaseDelivery.at)}</time></> : "Delivery not recorded"}</p>
-        {!readOnly && !dirty && displayed.releaseReady && !displayed.releaseDelivery && <form className="wm-form wm-form--single"
+        {model.role === "owner" && !readOnly && !dirty && displayed.releaseReady && !displayed.releaseDelivery && <form className="wm-form wm-form--single"
           onSubmit={event => {
             event.preventDefault();
             void run(async () => {
@@ -482,6 +510,9 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           <button type="submit" disabled={busy || !deliveryEvidence.trim()}>Record delivery</button>
         </form>}
       </section>}
+      {section === "release" && !displayed.releaseVersion && <p className="wm-ticket-state">
+        This release has no versioned delivery plan.
+      </p>}
       {pending && <div className="wm-form wm-form--single">
         <p>{busy ? "Submitting" : "Creation has not been confirmed"} · {pending.payload.title}</p>
         {!busy && <>
@@ -498,6 +529,11 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           const group = event.target.closest("details");
           if (group) group.open = true;
         }}>
+        {scope ? <label className="wm-field-wide">Planning parent
+          <Select options={optionMap(scopeParents)} placeholder="No parent" value={draft.parentId || ""}
+            disabledOption={otherScopeParent ? { id: otherScopeParent.id, label: itemLabel(otherScopeParent) } : null}
+            onChange={event => field("parentId", event.target.value || null)} />
+        </label> : <>
         <label className="wm-field-wide">Title
           <input value={draft.title} onChange={event => field("title", event.target.value)}
             autoFocus minLength={2} maxLength={140} required />
@@ -507,7 +543,9 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         <label>Status<Select aria-label="Status" options={ticketStatuses(draft.type, id ? current?.status : null, model.role)}
           disabled={current?.automaticCompletion && current.complete}
           value={current?.automaticCompletion && current.complete ? "done" : draft.status} onChange={event => field("status", event.target.value)} /></label>
-        <label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={assignees}
+        {plan && !id && <label>Type<Select aria-label="Type" options={{ [draft.type]: types[draft.type] }}
+          value={draft.type} disabled /></label>}
+        {!plan && <><label>Assignee<Select disabled={Boolean(id && model.role !== "owner")} placeholder="Unassigned" options={assignees}
           disabledOption={unavailableAssignee ? { id: draft.assigneeId, label: assignmentLabel } : null} value={draft.assigneeId || ""}
           onChange={event => field("assigneeId", event.target.value || null)} /></label>
         <label>Type
@@ -515,6 +553,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             const type = event.target.value;
             setDraft(previous => ({
               ...previous, type, status: type === "bug" ? "backlog" : previous.status,
+              roadmapOrder: planningTypes.has(type) ? previous.roadmapOrder : undefined,
               parentId: parentTypes[type].includes(others.find(item => item.id === previous.parentId)?.type)
                 ? previous.parentId : null,
             }));
@@ -522,6 +561,12 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         </label>
         {!bug && <label>Discipline<Select disabled={Boolean(id && model.role !== "owner")} options={disciplines} value={draft.discipline} onChange={event => field("discipline", event.target.value)} /></label>}
         <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
+        </>}
+        {model.canPlanRoadmap === true && planningTypes.has(draft.type) && <label>Roadmap order
+          <input type="number" min="1" max="2147483647" step="1" placeholder="Unranked" value={draft.roadmapOrder ?? ""}
+            onChange={event => field("roadmapOrder", event.target.value === "" ? null : event.target.valueAsNumber)} />
+          <small>Within the same parent, lower numbers appear first. Unranked items follow.</small>
+        </label>}
         {(allowedParentTypes.length > 0 || historicalParent) && <label>Parent
           <Select aria-label="Parent" placeholder="No parent" options={optionMap(parentOptions)} required={draft.type === "subtask"}
             value={draft.parentId || ""} onChange={event => field("parentId", event.target.value || null)} />
@@ -557,20 +602,20 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
               value={draft.dueDate || ""} onChange={event => field("dueDate", event.target.value || null)} /></label>}
           </div>
         </DetailsGroup>}
-        <DetailsGroup title="Scheduling and labels" open={Boolean(recovered?.labels) || undefined}>
+        <DetailsGroup title={plan ? "Target dates" : "Scheduling and labels"} open={plan || Boolean(recovered?.labels) || undefined}>
           <label>Start date<input type="date" value={draft.startDate || ""} readOnly={Boolean(displayed.releaseDelivery)}
             onChange={event => field("startDate", event.target.value || null)} /></label>
           {!scheduledRelease && <label>Due date<input type="date" min={draft.startDate || undefined}
             value={draft.dueDate || ""} readOnly={Boolean(displayed.releaseDelivery)}
             onChange={event => field("dueDate", event.target.value || null)} /></label>}
-          <label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
+          {!plan && <><label>Estimate (points)<input type="number" min="0" max="10000" step="0.5" value={draft.estimate ?? ""}
             onChange={event => field("estimate", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>
           {model.supportsTimeCapture && id && !planningTypes.has(draft.type) &&
             (model.role === "owner" || selection.assigneeId === model.actorId) &&
             <label>Time spent (minutes)<input type="number" min="1" max="1000000" step="1"
               value={(draft.actualMinutes === undefined ? selection.actualMinutes : draft.actualMinutes) ?? ""}
               onChange={event => field("actualMinutes", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>}
-          <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
+          <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label></>}
         </DetailsGroup>
         {canEditDependencies && <DetailsGroup title="Dependencies" open={isBlocked(displayed) || hasUnmetPrerequisites(displayed) || undefined} count={draft.prerequisiteIds.length + dependents.length || undefined}>
           <fieldset className="wm-field-wide wm-fieldset">
@@ -602,8 +647,9 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             field("criteria", [...draft.criteria, { text: "", done: false }])}>+ Add criterion</button>
           </div>
         </DetailsGroup>
+        </>}
       </form>}
-      {section === "details" && id && <div className="wm-form wm-form--single wm-ticket-tools">
+      {section === "details" && !plan && id && <div className="wm-form wm-form--single wm-ticket-tools">
         <div className="wm-actions wm-ticket-links">
           <a href={ticketLink} target="_blank" rel="noopener"><Link2 size={14} aria-hidden="true" />Work item link</a>
           <button type="button" disabled={busy} onClick={() => run(async () => {
@@ -619,7 +665,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             {relatedLink(item)} <span>{bugStatuses[item.status]}</span>
           </li>)}</ul>
         </div>}
-        {readOnly && <>
+        {(readOnly || selection.scopeOnly) && <>
           <p className="wm-ticket-state">{archivedAt ? "Archived work item" : "Read-only work item"}</p>
           <dl className="wm-ticket-facts">
             <div><dt>Status</dt><dd>{current?.complete && planningTypes.has(displayed.type)

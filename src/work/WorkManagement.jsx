@@ -1,6 +1,6 @@
 import React, { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select } from "./WorkEditor.jsx";
-import { accessDenied, bugsForQA, canEditTicket, canRecoverDraft, disciplines, hasUnmetPrerequisites, isBacklogItem, isBlocked, isReadyToStart, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
+import { accessDenied, bugsForQA, canEditTicket, canPlanRoadmap, canRecoverDraft, disciplines, hasUnmetPrerequisites, isBacklogItem, isBlocked, isReadyToStart, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import { PortfolioExplorer } from "./ProjectExplorer.jsx";
@@ -58,11 +58,13 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     else if (recoveredTicket && !recovery.key) setRecovery({ ...recovery, key: navigationKey });
     if (linked) setLastSelectedId(linked.id);
   }
-  const canEditLinked = linked && !project.archivedAt && !linked.archivedAt && canEditTicket(model, linked);
+  const canScopeLinked = linked && ticketSection === "scope" && canPlanRoadmap(model) &&
+    ["task", "bug"].includes(linked.type);
+  const canEditLinked = linked && !project.archivedAt && !linked.archivedAt && (canEditTicket(model, linked) || canScopeLinked);
   const waitingForDraft = linked && snapshot?.id === linked.id &&
     (!editorRoute?.editable || !canEditLinked) && !recoveredTicket;
   const selection = newSelection?.item || (linked && !waitingForDraft && {
-    ...linked, section: ticketSection, editable: Boolean(editorRoute?.editable && canEditLinked),
+    ...linked, section: ticketSection, scopeOnly: Boolean(canScopeLinked && !canEditTicket(model, linked)), editable: Boolean(editorRoute?.editable && canEditLinked),
   });
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -79,6 +81,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
       setModel(data);
       if (data.role) setNewSelection(previous => {
         if (!previous?.item.editable) return previous;
+        if (planningTypes.has(previous.item.type)) return canPlanRoadmap(data) ? previous : null;
         return ["owner", "worker"].includes(data.role) ||
           data.role === "qa" && (previous.item.discipline === "qa" || previous.item.type === "bug") ? previous : null;
       });
@@ -187,7 +190,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
       setRecovery({ snapshot, key: item.id && linked?.id !== item.id ? null : navigationKey });
       if (item.id) {
         if (linked?.id === item.id) setEditorRoute({ key: route, editable: true });
-        else onOpenTicket(item, snapshot.section, view, format);
+        else onOpenTicket(item, snapshot.editingSection || snapshot.section, view, format);
       } else setNewSelection({ key: navigationKey, item: { ...item, editable: true } });
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -210,11 +213,12 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   }
 
   const create = canCreate && !offer && (model.role !== "qa" || qa || view === "bugs") ? defaults => {
-    const creationTypes = defects ? defectType : view === "tree" && model.role === "owner" ? types : actionableTypes;
+    const creationTypes = defects ? defectType : view === "tree" && canPlanRoadmap(model) ? types : actionableTypes;
     const defaultType = Object.hasOwn(creationTypes, shownType) ? shownType : "task";
     const type = defaults.type || (defects ? "bug" : defaultType);
     open({ discipline: qa ? "qa" : "engineering", ...defaults,
-      type, creationTypes, ...(type === "bug" && { status: "backlog" }) });
+      type, creationTypes, ...(type === "bug" && { status: "backlog" }) },
+      view === "tree" && model.supportsReleasePlanning && planningTypes.has(type) ? "plan" : undefined);
   } : null;
 
   if (view === "settings") return model.canAddMembers
@@ -299,7 +303,8 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
       <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered }} all={model.items} edit={open}
         moveRank={model.canRankBacklog && !snapshot && !project.archivedAt && !showArchived ? moveRank : undefined}
         rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType)}
-        canCreatePlanning={model.role === "owner"}
+        canCreatePlanning={canPlanRoadmap(model)}
+        canEditScope={canPlanRoadmap(model) && !snapshot && !project.archivedAt}
         canEdit={item => !snapshot && !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} />}
     {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, ticketHref }}
       recovered={recovery && (recovery.snapshot.id || "") === (selection.id || "") ? recovery.snapshot : null}
