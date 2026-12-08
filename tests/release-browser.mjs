@@ -1608,6 +1608,121 @@ try {
     console.log(`Squash #131: planning order, recorded delivery and readiness passed on ${device}`);
   }
 
+  const landscapeProject = await page.request.post(projectList, {
+    headers: auth, data: { name: "Mountain expedition fixture" },
+  });
+  assert.equal(landscapeProject.status(), 201, await landscapeProject.text());
+  const { _id: landscapeId, slug: landscapeSlug } = await landscapeProject.json();
+  const landscapePath = `${origin}/projects/${landscapeSlug}`;
+  const addStop = async data => {
+    const response = await page.request.post(`${projectList}/${landscapeId}/work`, { headers: auth, data });
+    assert.equal(response.status(), 201, await response.text());
+    return response.json();
+  };
+  const lowlands = await addStop({ title: "Lowland crossing", type: "release" });
+  const river = await addStop({ title: "River camp", type: "milestone", parentId: lowlands.id });
+  await addStop({ title: "Survey the river ford", parentId: river.id, status: "done" });
+  const highlands = await addStop({ title: "Highland expedition", type: "release", status: "in_progress", dueDate: daysAway(21) });
+  const saddle = await addStop({ title: "Windward saddle", type: "milestone", parentId: highlands.id, status: "in_progress" });
+  await addStop({ title: "Survey the first ridgeline", parentId: saddle.id, status: "done" });
+  await addStop({ title: "Chart the second ridgeline", parentId: saddle.id, status: "ready" });
+  const late = await addStop({ title: "Old watchpoint", type: "milestone", parentId: highlands.id, dueDate: daysAway(-3) });
+  const summit = await addStop({ title: "Summit route", type: "release" });
+  const pass = await addStop({ title: "Glacier pass", type: "milestone", parentId: summit.id });
+  await addStop({ title: "Repair the crossing", parentId: pass.id, status: "blocked" });
+  const last = await addStop({ title: "Astronomer’s refuge", type: "milestone", parentId: summit.id, dueDate: daysAway(7) });
+  const expectedStops = [lowlands, river, highlands, saddle, late, summit, pass, last].map(item => item.title);
+
+  for (const [device, browserPage] of [["desktop", page], ["mobile", mobile]]) {
+    await browserPage.goto(landscapePath);
+    const landscape = browserPage.getByRole("region", { name: "Project journey", exact: true });
+    const chart = landscape.getByRole("group", { name: "Delivery targets", exact: true });
+    const scroller = landscape.locator(".sq-journey-scroll");
+    const stops = chart.getByRole("button");
+    await chart.getByRole("button", { name: /^Lowland crossing,/ }).waitFor();
+    assert.deepEqual(await stops.locator("strong").allTextContents(), expectedStops);
+    assert.equal(await landscape.getByRole("group", { name: "Journey pages" }).count(), 0);
+    assert.ok(await scroller.evaluate(element => element.scrollWidth > element.clientWidth));
+    assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    assert.equal(await stops.nth(0).getAttribute("data-kind"), "release");
+    assert.equal(await stops.nth(1).getAttribute("data-kind"), "milestone");
+    assert.equal(await stops.nth(0).getAttribute("data-state"), "done");
+    assert.equal(await stops.nth(3).getAttribute("data-state"), "current");
+    assert.equal(await stops.nth(6).getAttribute("data-state"), "blocked");
+    assert.equal(await stops.nth(7).getAttribute("data-state"), "planned");
+    assert.equal(await stops.nth(4).getAttribute("data-state"), "planned");
+    assert.match(await stops.nth(4).getAttribute("aria-label"), /upcoming.*overdue/i);
+    assert.match(await stops.nth(6).getAttribute("aria-label"), /blockers/i);
+    await stops.nth(6).getByText(/Blocked/, { exact: false }).waitFor();
+    assert.ok((await stops.nth(3).boundingBox()).height >= 44);
+
+    const activate = control => device === "mobile" ? control.tap() : control.click();
+    await activate(stops.nth(4));
+    const overdueDetail = landscape.getByRole("region", { name: late.title, exact: true });
+    await overdueDetail.getByText("Overdue", { exact: true }).waitFor();
+    assert.equal(await overdueDetail.locator('[data-tone="alert"]').count(), 0);
+
+    const previous = landscape.getByRole("button", { name: "Previous journey stop", exact: true });
+    const next = landscape.getByRole("button", { name: "Next journey stop", exact: true });
+    if (device === "mobile") {
+      await activate(stops.nth(3));
+      await scroller.scrollIntoViewIfNeeded();
+      await screenshot(browserPage, "165-current-position-mobile");
+    }
+    await activate(stops.first());
+    await scroller.scrollIntoViewIfNeeded();
+    await screenshot(browserPage, `165-landscape-${device}`);
+
+    if (device === "desktop") {
+      await stops.first().focus();
+      await browserPage.keyboard.press("ArrowRight");
+      await browserPage.waitForFunction(() => document.activeElement?.matches('.sq-journey-stop[aria-pressed="true"]:focus-visible'));
+      assert.equal(await stops.nth(1).getAttribute("aria-pressed"), "true");
+      await browserPage.keyboard.press("End");
+      assert.equal(await stops.last().getAttribute("aria-pressed"), "true");
+      assert.ok(await stops.last().evaluate(element => element === document.activeElement && element.matches(":focus-visible")));
+      await screenshot(browserPage, "165-keyboard-destination-desktop");
+      await browserPage.keyboard.press("Home");
+      assert.equal(await stops.first().getAttribute("aria-pressed"), "true");
+    } else {
+      for (let index = 1; index < expectedStops.length; index++) {
+        await activate(next);
+        assert.equal(await stops.nth(index).getAttribute("aria-pressed"), "true");
+      }
+      await scroller.scrollIntoViewIfNeeded();
+      await screenshot(browserPage, "165-touch-destination-mobile");
+    }
+
+    assert.ok(await (device === "desktop" ? previous : next).isDisabled());
+    await activate(device === "desktop" ? next : previous);
+    assert.equal(await stops.nth(device === "desktop" ? 1 : expectedStops.length - 2).getAttribute("aria-pressed"), "true");
+
+    await browserPage.emulateMedia({ reducedMotion: "reduce" });
+    assert.ok(await chart.evaluate(element => element.getAnimations({ subtree: true }).every(animation => !animation.pending && animation.playState !== "running")));
+    await activate(stops.last());
+    const destination = landscape.getByRole("region", { name: last.title, exact: true });
+    await activate(destination.getByRole("button", { name: "Open milestone ticket", exact: true }));
+    await browserPage.getByRole("dialog").getByRole("heading", { name: `Work item #${last.number}`, exact: true }).waitFor();
+    await browserPage.emulateMedia({ reducedMotion: "no-preference" });
+    if (device === "mobile") {
+      await browserPage.goto(landscapePath);
+      await activate(stops.first());
+      await scroller.scrollIntoViewIfNeeded();
+      const bounds = await scroller.boundingBox();
+      const initialOffset = await scroller.evaluate(element => element.scrollLeft);
+      const touch = await browserPage.context().newCDPSession(browserPage);
+      const point = fraction => ({ x: Math.round(bounds.x + bounds.width * fraction), y: Math.round(bounds.y + bounds.height * .45) });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(.83)] });
+      for (const fraction of [.72, .61, .50, .39, .28, .17]) {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(fraction)] });
+      }
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await touch.detach();
+      await browserPage.waitForFunction(offset => document.querySelector(".sq-journey-scroll").scrollLeft > offset + 40, initialOffset);
+    }
+    console.log(`Squash #165: continuous landscape, status, ${device === "desktop" ? "keyboard" : "touch"} navigation, reduced motion and drill-down passed on ${device}`);
+  }
+
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

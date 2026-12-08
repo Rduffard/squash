@@ -162,7 +162,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
     <div className="sq-journey-detail-main">
       <div className="sq-journey-detail-meta">
         <span>{types[item.type]} · #{item.number}{item.releaseVersion && ` · ${item.releaseVersion}`}</span>
-        <span data-tone={complete ? "done" : criteriaPending || blocked || overdue || detail.blocked.length ? "alert" : undefined}>
+        <span data-tone={complete ? "done" : blocked || detail.blocked.length ? "alert" : undefined}>
           {complete ? item.releaseVersion ? "Delivered" : "Complete"
             : criteriaPending ? "Required criteria pending" : blocked ? "Blocked or waiting" : detail.blocked.length ? "Scope has blockers"
             : overdue ? "Overdue" : item.releaseVersion ? "Planned" : <Status item={item} />}
@@ -171,7 +171,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
       <h2 id={heading}>{item.title}</h2>
       {item.description && <p className="sq-journey-description">{item.description}</p>}
       <div className="sq-journey-detail-meta">
-        <span data-tone={overdue ? "alert" : undefined}>{item.dueDate ? <>{overdue ? "Overdue · " : complete ? "Planned due " : "Due "}<OverviewDate date={item.dueDate} /></> : "No due date"}</span>
+        <span>{item.dueDate ? <>{overdue ? "Overdue · " : complete ? "Planned due " : "Due "}<OverviewDate date={item.dueDate} /></> : "No due date"}</span>
         <span>{item.progress.total ? `${item.progress.done} of ${item.progress.total} work units verified` : "No tracked work in this scope"}</span>
         {item.releaseVersion && <span>{item.releaseDelivery ? <>Delivered <OverviewDate date={item.releaseDelivery.at.slice(0, 10)} /></>
           : "Delivery not recorded"}</span>}
