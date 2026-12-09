@@ -1,8 +1,9 @@
-import React, { useId } from "react";
-import { ChevronDown, ChevronRight, Folder, Settings2 } from "lucide-react";
+import React, { useEffect, useId, useState } from "react";
+import { ChevronDown, ChevronRight, Folder, ListFilter, Settings2 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { explorerGroups, isScheduleView } from "./workspaceViews.js";
+import { explorerGroups, isScheduleView, projectPath } from "./workspaceViews.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
+import { savedViewsChanged } from "./SavedWorkQueries.jsx";
 import ProjectIcon from "./ProjectIcon.jsx";
 
 function ExplorerFolder({ name, icon, open, current, onToggle, children, project = false }) {
@@ -49,8 +50,51 @@ function ProjectViews({ view, folders, onToggle, onNavigate, hrefFor, canManage,
   </>;
 }
 
+function PinnedViews({ api, project, active, onNavigate, externalOrigin }) {
+  const [entries, setEntries] = useState([]);
+  useEffect(() => {
+    let request;
+    async function load() {
+      request?.abort();
+      const controller = request = new AbortController();
+      const views = [];
+      try {
+        let offset = 0;
+        while (offset != null) {
+          const params = new URLSearchParams({ pinned: "1", limit: 100, offset });
+          const page = await api("/squash/projects/" + project._id + "/saved-queries?" + params, { signal: controller.signal });
+          if (!Array.isArray(page?.entries)) break;
+          views.push(...page.entries);
+          offset = page.nextOffset;
+        }
+        if (!controller.signal.aborted) setEntries(views);
+      } catch {
+        if (!controller.signal.aborted) setEntries([]);
+      }
+    }
+    void load();
+    window.addEventListener(savedViewsChanged, load);
+    return () => {
+      request?.abort();
+      window.removeEventListener(savedViewsChanged, load);
+    };
+  }, [api, project._id]);
+
+  if (!entries.length) return null;
+  return <div role="group" aria-label="Pinned views">
+    {entries.map(entry => {
+      const format = ["engineering-work", "qa-work"].includes(entry.view) ? "list" : undefined;
+      const href = projectPath(project, entry.view, format) + "?savedView=" + encodeURIComponent(entry.id);
+      return externalOrigin ? <a key={entry.id} href={externalOrigin + href} className="sq-nav-link">
+        <ListFilter size={15} aria-hidden="true" /><span>{entry.name}</span>
+      </a> : <ExplorerLink key={entry.id} label={entry.name} icon={ListFilter} active={active === entry.id}
+        href={href} onClick={onNavigate} />;
+    })}
+  </div>;
+}
+
 export function PortfolioExplorer({ projects, activeProjectId, view, hrefFor, onNavigate, onOpenSettings,
-  canManage = project => project.role === "owner", preferenceScope }) {
+  canManage = project => project.role === "owner", preferenceScope, api, activeSavedView, externalOrigin }) {
   const [preferences, setPreferences] = useWorkspacePreference("portfolio-folders", {}, preferenceScope);
   if (activeProjectId && preferences[activeProjectId]?.open === undefined) {
     setPreferences(previous => ({
@@ -78,6 +122,7 @@ export function PortfolioExplorer({ projects, activeProjectId, view, hrefFor, on
           hrefFor={hrefFor && (next => hrefFor(project, next))}
           onNavigate={next => onNavigate(project, next)}
           openSettings={() => onOpenSettings ? onOpenSettings(project) : onNavigate(project, "settings")} />
+        {api && open && <PinnedViews {...{ api, project, externalOrigin }} active={active && activeSavedView} onNavigate={() => onNavigate(project, view)} />}
       </ExplorerFolder>;
     })}
   </div>;

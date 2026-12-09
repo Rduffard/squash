@@ -1,11 +1,19 @@
-import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, priorities, types } from "./workModel.js";
+import { bugStatuses, disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, priorities, severity, types } from "./workModel.js";
 
+export const workSorts = { priority: "Priority", number: "Ticket number", newest: "Newest ticket first", title: "Title" };
+const validName = value => Boolean(value) && value.length <= 40 && !/\p{Cc}/u.test(value);
 const selectors = {
   priority: value => Object.hasOwn(priorities, value),
   assignee: value => value === "unassigned" || /^[a-f0-9]{24}$/.test(value),
   readiness: value => value === "ready" || value === "waiting",
   itemType: value => Object.hasOwn(types, value),
   discipline: value => Object.hasOwn(disciplines, value),
+  creativeDiscipline: validName,
+  tag: validName,
+  sort: value => Object.hasOwn(workSorts, value),
+  severity: value => Object.hasOwn(severity, value),
+  status: value => Object.hasOwn(bugStatuses, value),
+  queue: value => ["development", "handoff", "all", "validation", "review", "in_qa", "done"].includes(value),
 };
 
 export function readWorkQuery(search = "") {
@@ -47,6 +55,7 @@ export function matchesWorkFilters(item, filters, options = {}) {
     (!filters.readiness || (filters.readiness === "ready" ? ready : blocked)) &&
     (!filters.discipline || (item.discipline || "engineering") === filters.discipline) &&
     (!filters.itemType || item.type === filters.itemType) &&
+    (!filters.creativeDiscipline || item.creativeDiscipline === filters.creativeDiscipline) &&
     (!filters.tag || item.labels?.includes(filters.tag));
 }
 
@@ -58,4 +67,33 @@ export function compareWorkTickets(a, b) {
 
 export function compareWorkPriority(a, b) {
   return priorityOrder.indexOf(b.priority) - priorityOrder.indexOf(a.priority) || compareWorkTickets(a, b);
+}
+
+const titleOrder = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+const comparators = {
+  priority: compareWorkPriority,
+  number: compareWorkTickets,
+  newest: (a, b) => b.number - a.number || compareWorkTickets(a, b),
+  title: (a, b) => titleOrder.compare(a.title, b.title) || compareWorkTickets(a, b),
+};
+
+export function workComparator(sort) {
+  return Object.hasOwn(comparators, sort) ? comparators[sort] : compareWorkPriority;
+}
+
+export function classificationOptions(configured = [], recorded = [], selected) {
+  const names = [...new Set([...configured, ...recorded, selected].filter(Boolean))].sort(titleOrder.compare);
+  return Object.fromEntries(names.map(name => [name, name]));
+}
+
+export function filtersForView(filters, view) {
+  const { queue, severity: defectSeverity, status, itemType, ...common } = filters;
+  if (view === "bugs" || view === "qa-bugs") {
+    return {
+      ...common, itemType: "", severity: defectSeverity,
+      queue: (view === "bugs" ? ["development", "handoff", "all"] : ["validation", "review", "in_qa", "done"]).includes(queue) ? queue : "",
+      status: view === "bugs" ? status : "",
+    };
+  }
+  return { ...common, itemType: view === "backlog" && ["release", "milestone", "objective"].includes(itemType) ? "" : itemType };
 }

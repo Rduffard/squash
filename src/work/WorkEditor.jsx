@@ -3,6 +3,8 @@ import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
 import { accessDenied, canRecoverDraft, draftFor, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, optionMap, parentTypes, planningTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
 import "./ticketEditor.css";
 
+import { classificationOptions } from "./workQuery.js";
+
 export function Select({ options, placeholder, disabledOption, ...props }) {
   return <select {...props}>
     {placeholder && <option value="">{placeholder}</option>}
@@ -215,7 +217,7 @@ function ReleaseDetails({ release, detail, detailError, items, people, relatedLi
   </>;
 }
 
-export default function WorkEditor({ selection, model, api, root, ticketHref, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onOpenRelated, onClose, onDismiss = onClose, onChanged }) {
+export default function WorkEditor({ selection, model, api, root, ticketHref, recovered, taxonomy, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onOpenRelated, onClose, onDismiss = onClose, onChanged }) {
   const { id } = selection;
   const baseline = useRef({ draft: draftFor(selection), labels: (selection.labels || []).join(", ") });
   const [draft, setDraft] = useState(() => recovered?.draft || draftFor(selection));
@@ -426,6 +428,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
     run(async () => {
       if (validatingRecovered) await validateRecovery();
       const payload = { ...draft, labels: [...new Set(labels.split(",").map(s => s.trim()).filter(Boolean))] };
+      if (taxonomy) payload.creativeDiscipline = draft.creativeDiscipline || null;
       delete payload.actualMinutes;
       const canRecordTime = model.supportsTimeCapture && id &&
         (model.role === "owner" || selection.assigneeId === model.actorId);
@@ -449,7 +452,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       if (qaBug) {
         if (draft.status === selection.status) delete payload.status;
         for (const key of Object.keys(payload)) {
-          if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "actualMinutes"].includes(key)) delete payload[key];
+          if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "actualMinutes", "creativeDiscipline"].includes(key)) delete payload[key];
         }
       }
       if (!planningTypes.has(draft.type) || model.canPlanRoadmap !== true) delete payload.roadmapOrder;
@@ -659,6 +662,9 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             }));
           }} />
         </label>
+        {taxonomy && !scope && !plan && <label>Creative discipline<Select placeholder="No creative discipline"
+          options={classificationOptions(taxonomy.disciplines, [], draft.creativeDiscipline)}
+          value={draft.creativeDiscipline || ""} onChange={event => field("creativeDiscipline", event.target.value || null)} /></label>}
         {!bug && <label>Discipline<Select disabled={Boolean(id && model.role !== "owner")} options={disciplines} value={draft.discipline} onChange={event => field("discipline", event.target.value)} /></label>}
         <label>Priority<Select options={priorities} value={draft.priority} onChange={event => field("priority", event.target.value)} /></label>
         </>}
@@ -715,7 +721,12 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             <label>Time spent (minutes)<input type="number" min="1" max="1000000" step="1"
               value={(draft.actualMinutes === undefined ? selection.actualMinutes : draft.actualMinutes) ?? ""}
               onChange={event => field("actualMinutes", event.target.value === "" ? null : event.target.valueAsNumber)} /></label>}
-          <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label></>}
+          <label>Labels<input value={labels} placeholder="Separate with commas" onChange={event => setLabels(event.target.value)} /></label>
+          {taxonomy?.tags?.length > 0 && <label>Project tags<Select options={classificationOptions(taxonomy.tags)}
+            placeholder="Add a project tag" value="" onChange={event => {
+              const tag = event.target.value;
+              if (tag) setLabels([...new Set([...labels.split(",").map(value => value.trim()).filter(Boolean), tag])].join(", "));
+            }} /></label>}</>}
         </DetailsGroup>
         {canEditDependencies && <DetailsGroup title="Dependencies" open={isBlocked(displayed) || hasUnmetPrerequisites(displayed) || undefined} count={draft.prerequisiteIds.length + dependents.length || undefined}>
           <fieldset className="wm-field-wide wm-fieldset">
@@ -773,6 +784,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             <div><dt>Priority</dt><dd>{priorities[displayed.priority]}</dd></div>
             <div><dt>Type</dt><dd>{types[displayed.type]}</dd></div>
             <div><dt>Assignee</dt><dd>{displayed.assigneeId ? assignmentLabel : "Unassigned"}</dd></div>
+            {displayed.creativeDiscipline && <div><dt>Creative discipline</dt><dd>{displayed.creativeDiscipline}</dd></div>}
             <div><dt>Discipline</dt><dd>{disciplines[displayed.discipline]}</dd></div>
             {parent && <div><dt>Parent</dt><dd>{relatedLink(parent)}</dd></div>}
             {displayed.startDate && <div><dt>Start date</dt><dd>{displayed.startDate}</dd></div>}

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { WorkWorkspace } from "./WorkManagement.jsx";
 import { projectDestination, projectPath, rememberFormat, ticketPath, workspaceOrigin } from "./workspaceViews.js";
@@ -11,16 +11,32 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
   const pendingWorkspace = useRef(null);
   const destination = projectDestination(location.pathname);
 
-  if (!destination) return <div className="wm wm-empty" role="status">
-    <p>Workspace unavailable</p>
-    <Link to="/projects">Project directory</Link>
-  </div>;
-
-  const { slug, ticketNumber } = destination;
+  const { slug, ticketNumber } = destination || {};
   const workspace = ticketNumber ? workspaceOrigin(location.state, slug) : location.pathname;
   const workspaceSearch = ticketNumber ? location.state?.workspaceSearch : location.search;
   const { view, format } = workspace ? projectDestination(workspace) : {};
   const project = projectCatalog.projects?.find(entry => entry.slug === slug);
+  const savedView = new URLSearchParams(workspaceSearch).get("savedView");
+  const fetchKey = project?._id + ":" + savedView + ":" + view;
+  const [loadedView, setLoadedView] = useState(null);
+  useEffect(() => {
+    if (!project?._id || !savedView) return;
+    const controller = new AbortController();
+    api("/squash/projects/" + project._id + "/saved-queries/" + encodeURIComponent(savedView), { signal: controller.signal })
+      .then(entry => {
+        if (!controller.signal.aborted) setLoadedView({ key: fetchKey, entry: entry?.view === view ? entry : null });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadedView({ key: fetchKey, entry: null });
+      });
+    return () => controller.abort();
+  }, [api, fetchKey, project?._id, savedView, view]);
+
+  if (!destination) return <div className="wm wm-empty" role="status">
+    <p>Workspace unavailable</p>
+    <Link to="/projects">Project directory</Link>
+  </div>;
+  const restoredSearch = savedView ? loadedView?.entry?.query : workspaceSearch;
   const historyDepth = ticketNumber && workspace &&
     Number.isSafeInteger(location.state.depth) ? location.state.depth : 0;
 
@@ -65,7 +81,9 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
 
   function changeFilters(filters, merge = false) {
     const current = workspaceLocation();
-    const search = writeWorkQuery(merge ? { ...readWorkQuery(current.search), ...filters } : filters, current.search);
+    const params = new URLSearchParams(current.search);
+    params.delete("savedView");
+    const search = writeWorkQuery(merge ? { ...readWorkQuery(savedView ? restoredSearch : current.search), ...filters } : filters, params);
     if (ticketNumber) {
       pendingWorkspace.current = { key: location.key, destination: { ...current, search } };
       navigate(location, { replace: true, state: { ...location.state, workspaceSearch: search }, preventScrollReset: true });
@@ -84,9 +102,16 @@ export default function WorkPage({ api, projectCatalog, onProjectsChanged }) {
     return <Navigate replace to={{ pathname: projectPath(slug), search: location.search, hash: location.hash }} />;
   }
 
+  if (project && savedView && (loadedView?.key !== fetchKey || !restoredSearch)) return <div className="wm wm-empty" role="status">
+    {loadedView?.key !== fetchKey ? "Loading saved view..." : <>
+      <p>Saved view unavailable.</p>
+      <Link to={workspace || projectPath(project, view, format)}>Open workspace</Link>
+    </>}
+  </div>;
+
   return <WorkWorkspace {...{ api, project, projectCatalog, draftState, view, format, ticketNumber }}
     navigationKey={location.key} ticketSection={location.state?.section} onOpenTicket={openTicket} onCloseTicket={closeTicket}
-    filterSearch={workspaceSearch} onFilterChange={changeFilters}
+    filterSearch={restoredSearch} onFilterChange={changeFilters} activeSaved={savedView ? loadedView?.entry : undefined}
     workspacePath={(next, presentation) => projectPath(slug, next, presentation)}
     ticketHref={number => ticketPath(slug, number)} setView={changeView} setFormat={changeFormat} onUpdated={updateProject}
     onDeleted={() => navigate("/projects", { replace: true })} projectsLink={<Link to="/projects">Project directory</Link>} />;

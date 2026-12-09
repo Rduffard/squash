@@ -13,15 +13,18 @@ function readSaved(key) {
   }
 }
 
-export default function SavedWorkQueries({ api, endpoint, view, storageKey, filters, onApply }) {
+export const savedViewsChanged = "squash:saved-views-changed";
+
+export default function SavedWorkQueries({ api, endpoint, view, storageKey, filters, onApply, activeEntry }) {
   const formId = useId();
   const [entries, setEntries] = useState(() => readSaved(storageKey));
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(() => activeEntry ? "server:" + activeEntry.id : "");
+  const [recent, setRecent] = useState(activeEntry);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
   const query = writeWorkQuery(filters);
-  const [remote, setRemote] = useState(null);
+  const [remote, setRemote] = useState(undefined);
   const [offset, setOffset] = useState(0);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -30,16 +33,23 @@ export default function SavedWorkQueries({ api, endpoint, view, storageKey, filt
     const controller = new AbortController();
     api(endpoint + "?" + new URLSearchParams({ view, offset }), { signal: controller.signal })
       .then(page => {
-        if (!controller.signal.aborted) setRemote(Array.isArray(page?.entries) ? page : null);
+        if (!controller.signal.aborted) {
+          setRemote(Array.isArray(page?.entries) ? page : null);
+          setMessage(previous => previous === "Saved queries could not be loaded." ? "" : previous);
+        }
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setRemote(null);
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        setRemote(error.status === 404 ? null : false);
+        if (error.status !== 404) setMessage("Saved queries could not be loaded.");
       });
     return () => controller.abort();
   }, [api, endpoint, view, offset, reload]);
 
+  const remoteEntries = remote?.entries || [];
+  const available = recent && !remoteEntries.some(entry => entry.id === recent.id) ? [recent, ...remoteEntries] : remoteEntries;
   const choices = [...entries.map(entry => ({ ...entry, key: "local:" + entry.name })),
-    ...(remote?.entries || []).map(entry => ({ ...entry, key: "server:" + entry.id }))];
+    ...available.map(entry => ({ ...entry, key: "server:" + entry.id }))];
 
   function refresh() {
     setOffset(0);
@@ -50,7 +60,11 @@ export default function SavedWorkQueries({ api, endpoint, view, storageKey, filt
     setBusy(true);
     setMessage("");
     try {
-      await api(endpoint, { method: "POST", body: { view, name: label, query: value } });
+      const created = await api(endpoint, { method: "POST", body: { view, name: label, query: value } });
+      if (created?.id) {
+        setRecent(created);
+        setSelected("server:" + created.id);
+      }
       refresh();
       setMessage("Query saved to your account.");
       return true;
@@ -76,7 +90,7 @@ export default function SavedWorkQueries({ api, endpoint, view, storageKey, filt
   async function save(event) {
     event.preventDefault();
     const label = name.trim();
-    if (!label || !query || busy) return;
+    if (!label || !query || busy || remote === undefined || remote === false) return;
     if (remote) {
       if (await saveRemote(label, query)) {
         setName("");
@@ -110,7 +124,10 @@ export default function SavedWorkQueries({ api, endpoint, view, storageKey, filt
       setBusy(true);
       try {
         await api(endpoint + "/" + saved.id, { method: "DELETE" });
+        if (recent?.id === saved.id) setRecent(null);
+        if (activeEntry?.id === saved.id) onApply(readWorkQuery(saved.query));
         refresh();
+        window.dispatchEvent(new Event(savedViewsChanged));
       } catch (error) {
         setMessage(error.message || "The query could not be removed.");
         return;
@@ -122,15 +139,36 @@ export default function SavedWorkQueries({ api, endpoint, view, storageKey, filt
     setMessage("Saved query removed.");
   }
 
+  async function togglePin() {
+    setBusy(true);
+    setMessage("");
+    try {
+      await api(endpoint + "/" + saved.id, { method: "PATCH", body: { pinned: !saved.pinned } });
+      if (recent?.id === saved.id) setRecent({ ...recent, pinned: !saved.pinned });
+      setRemote(previous => previous && {
+        ...previous, entries: previous.entries.map(entry => entry.id === saved.id ? { ...entry, pinned: !saved.pinned } : entry),
+      });
+      window.dispatchEvent(new Event(savedViewsChanged));
+      setMessage(saved.pinned ? "View removed from the explorer." : "View pinned in the explorer.");
+    } catch (error) {
+      setMessage(error.message || "Explorer pin could not be updated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <div className="wm-saved-queries">
     <select aria-label="Saved queries" value={selected} onChange={choose}>
       <option value="">Saved queries</option>
       {choices.map(entry => <option key={entry.key} value={entry.key}>{entry.name}{remote && !entry.id ? " (this browser)" : ""}</option>)}
     </select>
-    <button type="button" disabled={!query || busy || (!remote && entries.length >= limit)} aria-controls={formId} aria-expanded={showForm}
+    <button type="button" disabled={!query || busy || remote === undefined || remote === false || (remote === null && entries.length >= limit)} aria-controls={formId} aria-expanded={showForm}
       onClick={() => { setShowForm(!showForm); setMessage(""); }}>Save query</button>
     {saved && <>
       <button type="button" onClick={() => onApply(readWorkQuery(saved.query))}>Apply query</button>
+      {saved.id && typeof saved.pinned === "boolean" && <button type="button" disabled={busy} onClick={togglePin}>
+        {saved.pinned ? "Unpin from explorer" : "Pin to explorer"}
+      </button>}
       <button type="button" disabled={busy} aria-label={`Remove saved query ${saved.name}`} onClick={remove}>Remove</button>
     </>}
     {remote && saved && !saved.id && <button type="button" disabled={busy}
@@ -141,6 +179,8 @@ export default function SavedWorkQueries({ api, endpoint, view, storageKey, filt
       <label>Query name <input required maxLength={60} value={name} onChange={event => setName(event.target.value)} /></label>
       <button type="submit" disabled={busy}>Save</button>
     </form>
+    {remote === undefined && <span role="status">Loading saved queries?</span>}
+    {remote === false && <button type="button" onClick={refresh}>Retry saved queries</button>}
     {message && <span role="status">{message}</span>}
   </div>;
 }

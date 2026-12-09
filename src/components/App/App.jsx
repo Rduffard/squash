@@ -165,7 +165,7 @@ function App() {
             navigate("/login", { replace: true });
           }}>Sign out to switch accounts</button>
         </section>
-      </main> : <DashboardLayout key={accountId} projects={projects} onCreateProject={openCreate}>
+      </main> : <DashboardLayout api={api} key={accountId} projects={projects} onCreateProject={openCreate}>
         {creationAccount && creationAccount === accountId && <ProjectDialog api={api} onCreated={syncProject} onClose={closeCreate} />}
       </DashboardLayout>}>
         <Route path="/dashboard" element={<MyWork {...portfolio} />} />

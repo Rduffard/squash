@@ -4,7 +4,7 @@ import { Select } from "./WorkEditor.jsx";
 import { TicketStatus, TicketType } from "./WorkTickets.jsx";
 import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types, workTreeGroups } from "./workModel.js";
 import WorkTable from "./WorkTable.jsx";
-import { compareWorkTickets } from "./workQuery.js";
+import { compareWorkTickets, workComparator } from "./workQuery.js";
 import "./ProjectHierarchy.css";
 
 const priorityOrder = Object.keys(priorities).reverse();
@@ -84,7 +84,7 @@ function compareDueDates(a, b) {
   return (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || compareWorkTickets(a, b);
 }
 
-function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, canEdit, change, busy, filtered, moveRank, rankFiltered, tableScope, selectedId }) {
+function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, canEdit, change, busy, filtered, moveRank, rankFiltered, tableScope, selectedId, sort }) {
   const byPriority = new Map();
   for (const item of visible) {
     if (!byPriority.has(item.priority)) byPriority.set(item.priority, []);
@@ -119,7 +119,7 @@ function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, can
     }] : []),
   ];
   return <div className="wm-structure wm-queue"><WorkTable title="Priority backlog" scope={tableScope || "public-backlog"}
-    {...{ groups, items, people, edit, extras, selectedId, publicPreview }} backlog
+    {...{ groups: sort ? undefined : groups, visible: sort ? [...visible].sort(workComparator(sort)) : undefined, items, people, edit, extras, selectedId, publicPreview }} backlog
     empty={<p className="wm-empty">{filtered ? "No outstanding work matches these filters." : "No outstanding work."}</p>}>
     <header className="wm-structure-head">
       <h2>Outstanding work <span>{visible.length}</span></h2>

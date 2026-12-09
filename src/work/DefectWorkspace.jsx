@@ -3,7 +3,7 @@ import { ArrowUpRight, Bug, CheckCircle2, ClipboardCheck, FlaskConical, Inbox, L
 import { Select } from "./WorkEditor.jsx";
 import WorkTable from "./WorkTable.jsx";
 import { bugStatuses, disciplines, itemLabel, priorities, severity } from "./workModel.js";
-import { compareWorkPriority, matchesWorkFilters } from "./workQuery.js";
+import { matchesWorkFilters, readWorkQuery, workComparator, workSorts } from "./workQuery.js";
 import "./defectWorkspace.css";
 
 const engineeringQueues = [
@@ -19,35 +19,31 @@ const qaQueues = [
   { id: "done", title: "Closed", stages: ["done"], icon: CheckCircle2 },
 ];
 
-const emptyFilters = { status: "", priority: "", severity: "", assignee: "", readiness: "", archived: false, discipline: "", tag: "" };
 const evidenceActions = { review: "Review handoff", in_qa: "Verification", done: "Verification history" };
 
 function blockersFor(item) {
   return [...new Set([...(item.waitingOn || []), ...(item.revalidationIds || [])])];
 }
 
-export default function DefectWorkspace({ model, people, items, qa, edit, selectedId, tableScope }) {
+export default function DefectWorkspace({ model, people, items, qa, edit, selectedId, tableScope, filters, changeFilter, applyFilters, savedQueries, tags, creativeOptions }) {
   const queues = qa ? qaQueues : engineeringQueues;
-  const [queueId, setQueueId] = useState(queues[0].id);
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState(emptyFilters);
+  const { search, sort, showArchived } = filters;
   const [showFilters, setShowFilters] = useState(false);
   const filtersId = useId();
-  const queue = queues.find(entry => entry.id === queueId);
+  const queue = queues.find(entry => entry.id === filters.queue) || queues[0];
   const query = search.trim().toLowerCase();
-  const filterCount = Object.values(filters).filter(Boolean).length;
-  const bugs = model.items.filter(item => item.type === "bug" && (filters.archived || !item.archivedAt));
-  const tags = Object.fromEntries([...new Set(bugs.flatMap(item => item.labels || []))].sort().map(tag => [tag, tag]));
+  const filterCount = [filters.status, filters.severity, filters.priority, filters.assignee, filters.readiness, filters.discipline, filters.creativeDiscipline, filters.tag, showArchived].filter(Boolean).length;
+  const bugs = model.items.filter(item => item.type === "bug" && (showArchived || !item.archivedAt));
   const counts = Object.fromEntries(queues.map(entry => [entry.id, bugs.filter(item => entry.stages.includes(item.status)).length]));
-  const activeFilters = { ...filters, search, showArchived: filters.archived };
+  const activeFilters = { ...filters, itemType: "", status: qa ? "" : filters.status };
   const visible = bugs.filter(item =>
     queue.stages.includes(item.status) &&
-    (!filters.status || item.status === filters.status) &&
+    (!activeFilters.status || item.status === activeFilters.status) &&
     (!filters.severity || item.severity === filters.severity) &&
     matchesWorkFilters(item, activeFilters, {
       ready: qa ? item => !item.archivedAt && item.status === "review" && blockersFor(item).length === 0 : undefined,
       searchFields: [item.reproduction, item.expected, item.actual, items.get(item.testingTaskId)?.title],
-    })).sort(compareWorkPriority);
+    })).sort(workComparator(sort));
 
   const extras = [
     { id: "severity", label: "Severity", width: 95, render: item =>
@@ -63,23 +59,18 @@ export default function DefectWorkspace({ model, people, items, qa, edit, select
     } },
   ];
 
-  function filter(key, value) {
-    setFilters(previous => ({ ...previous, [key]: value }));
-  }
+  const filter = changeFilter;
 
   return <section className="wm-defects" aria-label={qa ? "Bug validations" : "Engineering bugs"}>
     <div className="wm-defect-queues" role="group" aria-label={qa ? "Validation stages" : "Defect queues"}>
       {queues.map(entry => {
         const Icon = entry.icon;
-        return <button key={entry.id} type="button" aria-pressed={entry.id === queueId} onClick={() => {
-          setQueueId(entry.id);
-          filter("status", "");
-        }}><Icon aria-hidden="true" size={17} /><span>{entry.title}</span><strong>{counts[entry.id]}</strong></button>;
+        return <button key={entry.id} type="button" aria-pressed={entry.id === queue.id} onClick={() => applyFilters({ ...filters, queue: entry.id, status: "" })}><Icon aria-hidden="true" size={17} /><span>{entry.title}</span><strong>{counts[entry.id]}</strong></button>;
       })}
     </div>
     <div className="wm-filters wm-defect-filters">
       <label className="wm-search"><Search aria-hidden="true" size={15} /><input type="search" placeholder="Search defect reports…"
-        aria-label="Search work" value={search} onChange={event => setSearch(event.target.value)} /></label>
+        aria-label="Search work" maxLength={200} value={search} onChange={event => filter("search", event.target.value)} /></label>
       <button type="button" className="wm-defect-filter-trigger" aria-expanded={showFilters} aria-controls={filtersId}
         onClick={() => setShowFilters(previous => !previous)}><SlidersHorizontal size={15} aria-hidden="true" />Filters{filterCount > 0 && " (" + filterCount + ")"}</button>
       <div className="wm-defect-filter-options" id={filtersId} hidden={!showFilters}>
@@ -98,10 +89,15 @@ export default function DefectWorkspace({ model, people, items, qa, edit, select
           value={filters.discipline} onChange={event => filter("discipline", event.target.value)} />
         <Select aria-label="Filter by tag" placeholder="All tags" options={tags}
           value={filters.tag} onChange={event => filter("tag", event.target.value)} />
-        <label className="wm-check wm-show-archived"><input type="checkbox" checked={filters.archived}
-          onChange={event => filter("archived", event.target.checked)} />Archived</label>
-        {Boolean(query || filterCount) && <button type="button" className="wm-clear"
-          onClick={() => { setSearch(""); setFilters(emptyFilters); }}>Clear filters</button>}
+        <Select aria-label="Filter by creative discipline" placeholder="All creative disciplines" options={creativeOptions}
+          value={filters.creativeDiscipline} onChange={event => filter("creativeDiscipline", event.target.value)} />
+        <Select aria-label="Sort work" placeholder="Default order" options={workSorts}
+          value={sort} onChange={event => filter("sort", event.target.value)} />
+        <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived}
+          onChange={event => filter("showArchived", event.target.checked)} />Archived</label>
+        {Boolean(query || filterCount || sort || filters.queue) && <button type="button" className="wm-clear"
+          onClick={() => applyFilters(readWorkQuery())}>Clear filters</button>}
+        {savedQueries}
       </div>
     </div>
     <p className="wm-result-count wm-defect-count" role="status">{visible.length} {visible.length === 1 ? "bug" : "bugs"}</p>

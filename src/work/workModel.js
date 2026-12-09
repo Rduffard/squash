@@ -89,6 +89,7 @@ export function draftFor({ id, version, ...item } = {}) {
     parentId: item.parentId || null,
     ...(planningTypes.has(item.type) && { roadmapOrder: item.roadmapOrder ?? null }),
     assigneeId: item.assigneeId || null, discipline: item.discipline || "engineering",
+    ...(item.creativeDiscipline && { creativeDiscipline: item.creativeDiscipline }),
     ...(item.type === "bug" && {
       reproduction: item.reproduction || "", expected: item.expected || "", actual: item.actual || "",
       testingTaskId: item.testingTaskId || null, ...(item.severity && { severity: item.severity }),

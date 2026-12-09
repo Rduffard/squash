@@ -5,7 +5,7 @@ import { getUserDisplayName } from "../../../utils/userDisplay.js";
 import { PortfolioExplorer } from "../../../work/ProjectExplorer.jsx";
 import { projectDestination, projectPath, workspaceOrigin } from "../../../work/workspaceViews.js";
 
-export default function DashboardNavigation({ projects, onCreateProject, onNavigate, preferenceScope }) {
+export default function DashboardNavigation({ api, projects, onCreateProject, onNavigate, preferenceScope }) {
   const location = useLocation();
   const destination = projectDestination(location.pathname);
   const workspace = destination?.ticketNumber
@@ -23,7 +23,7 @@ export default function DashboardNavigation({ projects, onCreateProject, onNavig
           onClick={() => { onNavigate(); onCreateProject(); }}><Plus size={16} aria-hidden="true" /></button>
       </div>
     </div>
-    <PortfolioExplorer {...{ projects, activeProjectId, preferenceScope }} view={workspace?.view}
+    <PortfolioExplorer {...{ api, projects, activeProjectId, preferenceScope }} view={workspace?.view} activeSavedView={new URLSearchParams(location.search).get("savedView")}
       hrefFor={(project, view) => projectPath(project, view,
         project._id === activeProjectId && view === workspace?.view ? workspace.format : undefined)}
       onNavigate={onNavigate} />

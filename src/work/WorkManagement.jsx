@@ -1,4 +1,4 @@
-import React, { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select } from "./WorkEditor.jsx";
 import { accessDenied, bugsForQA, canEditTicket, canPlanRoadmap, canRecoverDraft, disciplines, isBacklogItem, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
@@ -13,7 +13,7 @@ import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
 import DefectWorkspace from "./DefectWorkspace.jsx";
 import ProjectSchedule from "./ProjectSchedule.jsx";
 import SavedWorkQueries from "./SavedWorkQueries.jsx";
-import { compareWorkPriority, matchesWorkFilters, readWorkQuery } from "./workQuery.js";
+import { classificationOptions, filtersForView, matchesWorkFilters, readWorkQuery, workComparator, workSorts } from "./workQuery.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 import useVisibleRefresh from "../hooks/useVisibleRefresh.js";
 import "./work.css";
@@ -23,7 +23,7 @@ const defectType = { bug: types.bug };
 const squashOrigin = "https://squash.crossworldcreative.com";
 
 function ProjectWorkspace({ api, project, view: workspaceView, setView, format: workspaceFormat, setFormat, onUpdated, onDeleted, snapshot, keepDraft, onUnavailable,
-  ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, navigationKey, projectUrlOrigin, filterSearch, onFilterChange, workspacePath }) {
+  ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, navigationKey, projectUrlOrigin, filterSearch, onFilterChange, workspacePath, activeSaved }) {
   const projectId = project._id;
   const closeUnavailable = useCallback(() => onUnavailable(projectId), [onUnavailable, projectId]);
   const checkpoint = useCallback((value, ticketId) => keepDraft(projectId, value, ticketId), [keepDraft, projectId]);
@@ -31,17 +31,19 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const [model, setModel] = useState(null);
   const [mutationErrors, setMutationErrors] = useState({});
   const [error, setError] = useState("");
+  const [taxonomy, setTaxonomy] = useState(null);
+  const taxonomyEndpoint = "/squash/projects/" + projectId + "/work-taxonomy";
+  useEffect(() => {
+    const controller = new AbortController();
+    api(taxonomyEndpoint, { signal: controller.signal }).then(value => {
+      if (!controller.signal.aborted && Array.isArray(value?.disciplines)) setTaxonomy(value);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [api, taxonomyEndpoint]);
   const [showFilters, setShowFilters] = useState(false);
   const filtersId = useId();
-  const [tagsByView, setTagsByView] = useState({});
-  const [embeddedFilters, setEmbeddedFilters] = useState(readWorkQuery);
-  const filters = onFilterChange ? readWorkQuery(filterSearch) : embeddedFilters;
-  const { search, priority, assignee, readiness, itemType, discipline, showArchived } = filters;
-  const applyFilters = onFilterChange || setEmbeddedFilters;
-  function changeFilter(key, value) {
-    if (onFilterChange) onFilterChange({ [key]: value }, true);
-    else setEmbeddedFilters(previous => ({ ...previous, [key]: value }));
-  }
+
+  const [embeddedFilters, setEmbeddedFilters] = useState({});
   const [newSelection, setNewSelection] = useState(null);
   const [lastSelectedId, setLastSelectedId] = useState(null);
   const [recovery, setRecovery] = useState(null);
@@ -49,6 +51,16 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const linked = ticketNumber && model?.items.find(item => String(item.number) === ticketNumber);
   const view = workspaceView || ticketWorkspace(linked);
   const format = workspaceFormat || preferredFormat(view);
+  const filters = filtersForView(onFilterChange ? readWorkQuery(filterSearch) : embeddedFilters[view] || readWorkQuery(), view);
+  const { search, priority, assignee, readiness, itemType, discipline, creativeDiscipline, tag, sort, showArchived } = filters;
+  function applyFilters(next) {
+    if (onFilterChange) onFilterChange(next);
+    else setEmbeddedFilters(previous => ({ ...previous, [view]: next }));
+  }
+  function changeFilter(key, value) {
+    if (onFilterChange) onFilterChange({ [key]: value }, true);
+    else applyFilters({ ...filters, [key]: value });
+  }
   const route = navigationKey + ":" + (linked?.id || "");
   const recoveredTicket = linked && recovery?.snapshot.id === linked.id && (!recovery.key || recovery.key === navigationKey);
   if (editorRoute?.key !== route) {
@@ -150,11 +162,15 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const backlog = view === "backlog";
   const schedule = isScheduleView(view);
   const planning = backlog || view === "tree";
-  const shownType = backlog && planningTypes.has(itemType) ? "" : itemType;
+  const shownType = itemType;
   const shownDiscipline = planning || work ? discipline : "";
-  const tag = tagsByView[view] || "";
-  const tags = Object.fromEntries([...new Set(model.items.flatMap(item => item.labels || []))].sort().map(label => [label, label]));
-  const activeFilters = { ...filters, itemType: shownType, discipline: shownDiscipline, tag };
+  const tags = classificationOptions(taxonomy?.tags, model.items.flatMap(item => item.labels || []), tag);
+  const creativeOptions = classificationOptions(taxonomy?.disciplines, model.items.map(item => item.creativeDiscipline), creativeDiscipline);
+  const queryEndpoint = "/squash/projects/" + projectId + "/saved-queries";
+  const savedQueries = model.actorId && <SavedWorkQueries key={`${model.actorId}:${projectId}:${view}:${activeSaved?.id || ""}`}
+    api={api} endpoint={queryEndpoint} view={view} activeEntry={activeSaved}
+    storageKey={`squash:work-queries:${model.actorId}:${projectId}:${view}`} filters={filters} onApply={applyFilters} />;
+  const activeFilters = { ...filters, discipline: shownDiscipline };
   const matching = model.items.filter(item =>
     (!backlog || isBacklogItem(item)) &&
     (!work ||
@@ -162,7 +178,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         (item.discipline === "qa") === qa)) &&
     matchesWorkFilters(item, activeFilters) &&
     (!work || shownType || !planningTypes.has(item.type)));
-  const visible = work && !board ? matching.sort(compareWorkPriority) : matching;
+  const visible = work && !board ? matching.sort(workComparator(sort)) : matching;
   const canCreate = !project.archivedAt && (!model.role || ["owner", "worker", "qa"].includes(model.role));
   const offer = !project.archivedAt && !selection && snapshot && canRecoverDraft(model, snapshot) &&
     (!project.role || ["owner", "worker", "qa"].includes(project.role));
@@ -220,11 +236,11 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   } : null;
 
   if (view === "settings") return model.canAddMembers
-    ? <ProjectDialog inline {...{ api, project, onUpdated, projectUrlOrigin }} work={model.items} onChanged={refreshData} onRemoved={onDeleted} />
+    ? <ProjectDialog inline {...{ api, project, onUpdated, projectUrlOrigin }} work={model.items} onChanged={refreshData} onRemoved={onDeleted} {...{ taxonomy, taxonomyEndpoint, setTaxonomy }} />
     : <p className="wm-empty" role="status">Project settings are unavailable for your role.</p>;
 
   const overview = view === "overview";
-  const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, tag, showArchived].filter(Boolean).length;
+  const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, creativeDiscipline, tag, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
   const tableScope = "work-table:" + (model.actorId || "local") + ":" + projectId + ":" + view;
@@ -278,12 +294,14 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         {(planning || work) && <Select placeholder="All disciplines" options={disciplines} aria-label="Filter by discipline"
           value={shownDiscipline} onChange={event => changeFilter("discipline", event.target.value)} />}
         <Select placeholder="All tags" options={tags} aria-label="Filter by tag"
-          value={tag} onChange={event => setTagsByView({ ...tagsByView, [view]: event.target.value })} />
+          value={tag} onChange={event => changeFilter("tag", event.target.value)} />
+        <Select placeholder="All creative disciplines" options={creativeOptions} aria-label="Filter by creative discipline"
+          value={creativeDiscipline} onChange={event => changeFilter("creativeDiscipline", event.target.value)} />
+        {(backlog || work && !board) && <Select placeholder="Default order" options={workSorts} aria-label="Sort work"
+          value={sort} onChange={event => changeFilter("sort", event.target.value)} />}
         <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => changeFilter("showArchived", event.target.checked)} />Archived</label>
-        {filtered && <button className="wm-clear" type="button" onClick={() => { setTagsByView({ ...tagsByView, [view]: "" }); applyFilters(readWorkQuery()); }}>Clear filters</button>}
-        {model.actorId && <SavedWorkQueries key={`${model.actorId}:${projectId}:${view}`}
-          api={api} endpoint={`/squash/projects/${projectId}/saved-queries`} view={view}
-          storageKey={`squash:work-queries:${model.actorId}:${projectId}:${view}`} filters={filters} onApply={applyFilters} />}
+        {(filtered || sort) && <button className="wm-clear" type="button" onClick={() => applyFilters(readWorkQuery())}>Clear filters</button>}
+        {savedQueries}
       </div>
     </div>}
     {ticketNumber && !linked && <p role="status">Work item unavailable. <button type="button" onClick={() => onCloseTicket(view)}>Close ticket</button></p>}
@@ -305,15 +323,15 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
           <strong>{filtered ? "No tickets match your filters" : "No tickets in this view"}</strong>
           <p>{filtered ? "Clear a filter or try a different search." : "Tickets will appear here when they enter this workspace."}</p>
         </div>} /> : defects ?
-      <DefectWorkspace key={view} {...{ model, people, items, qa, tableScope, selectedId }} edit={open} /> :
-      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered, tableScope, selectedId }} all={model.items} edit={open}
+      <DefectWorkspace key={view} {...{ model, people, items, qa, tableScope, selectedId, filters, changeFilter, applyFilters, savedQueries, tags, creativeOptions }} edit={open} /> :
+      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered, tableScope, selectedId }} all={model.items} edit={open} sort={sort}
         moveRank={model.canRankBacklog && !snapshot && !project.archivedAt && !showArchived ? moveRank : undefined}
-        rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType || tag)}
+        rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType || creativeDiscipline || tag || sort)}
         canCreatePlanning={canPlanRoadmap(model)}
         canEditScope={canPlanRoadmap(model) && !snapshot && !project.archivedAt}
         canEdit={item => !snapshot && !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} />}
     {selection && <WorkEditor key={selection.id || "new"} {...{ selection, model, api, root, ticketHref }}
-      recovered={recovery && (recovery.snapshot.id || "") === (selection.id || "") ? recovery.snapshot : null}
+      taxonomy={taxonomy} recovered={recovery && (recovery.snapshot.id || "") === (selection.id || "") ? recovery.snapshot : null}
       onOpenRelated={open} onReportBug={selection.id && selection.discipline === "qa" && selection.type !== "bug" && !selection.archivedAt &&
         ["owner", "qa"].includes(model.role) && !project.archivedAt
         ? () => open({ type: "bug", creationTypes: defectType, testingTaskId: selection.id }) : undefined} projectArchived={Boolean(project.archivedAt)}
@@ -329,7 +347,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
 
 export function WorkWorkspace({ api, project, projectCatalog, draftState, view, format, setView, setFormat, ticketNumber, ticketSection,
   ticketHref, onOpenTicket, onCloseTicket, navigationKey, onUpdated, onDeleted, projectsLink, onCreateProject, projectUrlOrigin,
-  filterSearch, onFilterChange, workspacePath }) {
+  filterSearch, onFilterChange, workspacePath, activeSaved }) {
   const { projects, error, invalidate, removeProject } = projectCatalog;
   const [drafts, setDrafts] = draftState;
   const keepDraft = useCallback((id, value, ticketId) => {
@@ -358,7 +376,7 @@ export function WorkWorkspace({ api, project, projectCatalog, draftState, view, 
       : <div className="wm-empty" role="status"><p>Project unavailable</p>{projectsLink}</div>)}
     {project && <ProjectWorkspace key={project._id + ":" + (project.role || "")}
       {...{ api, project, onUpdated, keepDraft, view, setView, format, setFormat, navigationKey,
-        ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin, filterSearch, onFilterChange, workspacePath }}
+        ticketNumber, ticketSection, ticketHref, onOpenTicket, onCloseTicket, projectUrlOrigin, filterSearch, onFilterChange, workspacePath, activeSaved }}
       snapshot={drafts[project._id]} onUnavailable={removeProject} onDeleted={() => {
         removeProject(project._id);
         onDeleted?.();
@@ -424,7 +442,7 @@ export default function WorkManagement({ api, initialProjectId = "", onProjectsC
       <button type="button" className="sq-nav-link" onClick={() => { setAddingProject(true); closeNavigation(); }}>
         <Plus size={16} aria-hidden="true" />Create project
       </button>
-      <PortfolioExplorer {...{ projects, view }} activeProjectId={project?._id}
+      <PortfolioExplorer {...{ api, projects, view }} externalOrigin={squashOrigin} activeProjectId={project?._id}
         onNavigate={(entry, next) => { chooseProject(entry, next); closeNavigation(); }} />
       <a className="sq-nav-link" href={squashOrigin + "/projects"}>Project directory</a>
     </nav>}>

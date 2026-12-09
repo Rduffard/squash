@@ -120,8 +120,40 @@ function ProjectDetails({ api, project, onSaved, onClose, projectUrlOrigin }) {
   </form>;
 }
 
+function WorkTaxonomySettings({ api, endpoint, taxonomy, onSaved }) {
+  const [disciplines, setDisciplines] = useState(() => taxonomy.disciplines.join(", "));
+  const [tags, setTags] = useState(() => taxonomy.tags.join(", "));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setMessage("");
+    const names = value => value.split(",").map(entry => entry.trim()).filter(Boolean);
+    try {
+      const next = await api(endpoint, { method: "PATCH", body: { previous: taxonomy, disciplines: names(disciplines), tags: names(tags) } });
+      setDisciplines(next.disciplines.join(", "));
+      setTags(next.tags.join(", "));
+      onSaved(next);
+      setMessage("Work classifications saved.");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <form className="wm-form wm-form--single" onSubmit={save}>
+    <label>Creative disciplines<input value={disciplines} onChange={event => setDisciplines(event.target.value)}
+      placeholder="Separate with commas" /></label>
+    <label>Project tags<input value={tags} onChange={event => setTags(event.target.value)} placeholder="Separate with commas" /></label>
+    <button type="submit" className="wm-primary" disabled={saving}>Save work classifications</button>
+    {message && <p role="status">{message}</p>}
+  </form>;
+}
+
 export default function ProjectDialog({ api, onClose, onCreated, onUpdated, onChanged, project, work = [],
-  onRemoved, inline, projectUrlOrigin = window.location.origin }) {
+  onRemoved, inline, taxonomy, taxonomyEndpoint, setTaxonomy, projectUrlOrigin = window.location.origin }) {
   const [mode, setMode] = useState(project?.archivedAt ? "lifecycle" : "details");
   const title = project ? "Project settings" : "Create project";
   const activeMode = project?.archivedAt ? "lifecycle" : mode;
@@ -135,12 +167,14 @@ export default function ProjectDialog({ api, onClose, onCreated, onUpdated, onCh
     {project && <nav className={inline ? "wm-tabs" : "wm-tabs wm-dialog-tabs"} aria-label="Project settings">
       {[
         ["details", "Project details"], ["member", "Members"], ["visibility", "Visibility"],
+        ...(taxonomy ? [["taxonomy", "Work classifications"]] : []),
         ["invitations", "Invitations"], ["demo", "Public demo"], ["lifecycle", "Lifecycle"],
       ].map(([value, label]) => <button key={value} type="button"
         disabled={!!project.archivedAt && value !== "lifecycle"} aria-pressed={activeMode === value}
         onClick={() => setMode(value)}>{label}</button>)}
     </nav>}
-    {activeMode === "demo" ? <ProjectDemo {...{ api, project, projectUrlOrigin }} items={work} onChanged={updated} /> :
+    {activeMode === "taxonomy" && taxonomy ? <WorkTaxonomySettings {...{ api, taxonomy }} endpoint={taxonomyEndpoint} onSaved={setTaxonomy} /> :
+      activeMode === "demo" ? <ProjectDemo {...{ api, project, projectUrlOrigin }} items={work} onChanged={updated} /> :
       activeMode === "invitations" ? <ProjectInvitations {...{ api, project, projectUrlOrigin }} /> :
       activeMode === "lifecycle" ? <ProjectLifecycle api={api} project={project} onChanged={updated} onRemoved={onRemoved} /> :
       activeMode === "member" ? <ProjectMembers api={api} root={"/squash/projects/" + project._id + "/members"} onChanged={onChanged} /> :
