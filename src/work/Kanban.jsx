@@ -1,4 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { GripVertical } from "lucide-react";
+import { boardColumnOrder, moveColumn } from "./kanbanOrder.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 import { Select } from "./WorkEditor.jsx";
 import { TicketCard } from "./WorkTickets.jsx";
@@ -8,11 +10,14 @@ const minWidth = 172;
 const maxWidth = 520;
 
 const qaHandoffLanes = { review: "Ready for QA", in_qa: "In QA" };
+const columnDragType = "application/x-squash-column";
 
 export default function Kanban({ visible, items, people, edit, change, create, canEdit, canAssign, busy, allowDrop, selectedId, filtered, qa = false, publicPreview = false }) {
   const [dragging, setDragItem] = useState(null);
   const [over, setOver] = useState(null);
   const [mobileLane, setMobileLane] = useState("");
+  const [columnDrop, setColumnDrop] = useState(null);
+  const draggedColumn = useRef(null);
   const scope = publicPreview ? "public-board" : "work-board";
   const [preferences, setPreferences] = useWorkspacePreference(qa ? "qa" : "engineering", {}, scope);
   const board = useRef(null);
@@ -22,7 +27,7 @@ export default function Kanban({ visible, items, people, edit, change, create, c
     item.type !== "bug" && item.discipline === "qa");
   const lanes = qa ? (handoffsOnly ? qaHandoffLanes : { ...statuses, ...qaHandoffLanes }) : { ...statuses, ...(visible.some(item => item.status === "in_qa") && { in_qa: qaHandoffLanes.in_qa }) };
   const rank = Object.keys(priorities);
-  const order = [...new Set([...(preferences.order || []), ...Object.keys(lanes)])];
+  const order = boardColumnOrder(preferences);
   const columns = order.filter(status => Object.hasOwn(lanes, status));
   const preferredColumns = columns.filter(status => !preferences.settings?.[status]?.hidden);
   const shown = preferredColumns.length ? preferredColumns : columns.slice(0, 1);
@@ -35,12 +40,27 @@ export default function Kanban({ visible, items, people, edit, change, create, c
     }));
   }
 
-  function reorder(status, neighbor) {
-    const next = [...order];
-    const from = next.indexOf(status);
-    const to = next.indexOf(neighbor);
-    [next[from], next[to]] = [next[to], next[from]];
-    setPreferences(previous => ({ ...previous, order: next }));
+  function reorder(status, target, after) {
+    setPreferences(previous => ({
+      ...previous, order: moveColumn(boardColumnOrder(previous), status, target, after), orderVersion: 1,
+    }));
+  }
+
+  function startColumnDrag(event, status) {
+    draggedColumn.current = status;
+    event.dataTransfer.setData(columnDragType, status);
+    event.dataTransfer.effectAllowed = "move";
+  }
+
+  function finishColumnDrag() {
+    draggedColumn.current = null;
+    setColumnDrop(null);
+    stopScroll();
+  }
+
+  function columnSide(event) {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    return event.clientX < left + width / 2 ? "before" : "after";
   }
 
   function scrollBoard(direction) {
@@ -131,7 +151,7 @@ export default function Kanban({ visible, items, people, edit, change, create, c
               <button type="button" aria-label={"Move " + name + " left"} disabled={index === 0}
                 onClick={() => reorder(status, columns[index - 1])}>&larr;</button>
               <button type="button" aria-label={"Move " + name + " right"} disabled={index === columns.length - 1}
-                onClick={() => reorder(status, columns[index + 1])}>&rarr;</button>
+                onClick={() => reorder(status, columns[index + 1], true)}>&rarr;</button>
             </fieldset>;
           })}
           <button type="button" onClick={() => setPreferences({})}>Reset columns</button>
@@ -155,11 +175,20 @@ export default function Kanban({ visible, items, people, edit, change, create, c
         const { collapsed, width } = preferences.settings?.[status] || {};
         const lane = visible.filter(item => (item.complete ? "done" : item.status) === status)
           .sort((a, b) => rank.indexOf(b.priority) - rank.indexOf(a.priority) || a.number - b.number);
-        return <section key={status} data-status={status} hidden={!shown.includes(status)} data-collapsed={Boolean(collapsed)} data-resized={Boolean(width)}
+        return <section key={status} data-status={status} data-column-drop={columnDrop?.status === status ? columnDrop.side : undefined}
+          hidden={!shown.includes(status)} data-collapsed={Boolean(collapsed)} data-resized={Boolean(width)}
           style={width ? { "--wm-column-width": width + "px" } : undefined}
           data-mobile-hidden={Boolean(selectedLane && selectedLane !== status)}
           className={"wm-lane" + (over === status ? " wm-lane--hover" : "")}
           onDragOver={event => {
+            if (draggedColumn.current && event.dataTransfer.types.includes(columnDragType)) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              const side = columnSide(event);
+              setColumnDrop(draggedColumn.current === status ? null : { status, side });
+              scrollNearEdge(null, event.clientX, event.clientY);
+              return;
+            }
             if (!dragging || !allowDrop) return;
             if (status !== "in_qa") event.preventDefault();
             event.dataTransfer.dropEffect = status === "in_qa" ? "none" : "move";
@@ -168,9 +197,17 @@ export default function Kanban({ visible, items, people, edit, change, create, c
           }} onDragLeave={event => {
             if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
               setOver(null);
+              setColumnDrop(null);
               stopScroll();
             }
           }} onDrop={event => {
+            if (draggedColumn.current && event.dataTransfer.types.includes(columnDragType)) {
+              event.preventDefault();
+              const source = event.dataTransfer.getData(columnDragType);
+              if (source === draggedColumn.current && source !== status) reorder(source, status, columnSide(event) === "after");
+              finishColumnDrag();
+              return;
+            }
             if (!dragging || !allowDrop) return;
             event.preventDefault();
             const item = items.get(event.dataTransfer.getData("application/x-squash-item"));
@@ -178,6 +215,8 @@ export default function Kanban({ visible, items, people, edit, change, create, c
             setDragging(null);
           }}>
           <header className="wm-lane-head">
+            {!publicPreview && <span className="wm-column-grip" draggable aria-hidden="true" title={"Drag " + name + " column"}
+              onDragStart={event => startColumnDrag(event, status)} onDragEnd={finishColumnDrag}><GripVertical size={15} /></span>}
             <h3><i aria-hidden="true" />{name}<span title={!publicPreview && status === "done" ? lane.filter(item => item.complete).length + " verified complete" : undefined}>{lane.length}</span></h3>
             <button type="button" aria-expanded={!collapsed}
               aria-label={(collapsed ? "Expand " : "Collapse ") + name}

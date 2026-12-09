@@ -96,6 +96,10 @@
 .wm-lane[data-status=blocked] { --lane-color: #df7c8c; }
 .wm-lane[data-status=done] { --lane-color: #63b992; }
 .wm-lane.wm-lane--hover { border-color: var(--wm-accent); background: color-mix(in srgb, var(--wm-accent) 13%, var(--wm-panel)); }
+.wm-lane[data-column-drop="before"] { box-shadow: inset 3px 0 var(--wm-accent); }
+.wm-lane[data-column-drop="after"] { box-shadow: inset -3px 0 var(--wm-accent); }
+.wm-column-grip { display: inline-flex; flex: none; cursor: grab; color: var(--wm-muted); }
+.wm-column-grip:active { cursor: grabbing; }
 .wm-lane-head { display: flex; align-items: center; justify-content: space-between; padding: 1px 3px 7px; gap: 3px; }
 .wm-lane-head h3 { display: flex; gap: 6px; align-items: center; font-size: .77rem; white-space: nowrap; }
 .wm-lane-head h3 i { width: 7px; height: 7px; border-radius: 50%; background: var(--lane-color); flex: none; }

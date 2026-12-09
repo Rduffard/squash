@@ -86,6 +86,65 @@ test("Engineering and QA boards keep column preferences and scrolling independen
     return page;
   }
 
+  await t.test("column drag, defaults and legacy preference repair", async () => {
+    const tab = await open();
+    const engineering = origin + projectPath + "/engineering/board";
+    const qa = origin + projectPath + "/qa/board";
+    const defaults = ["backlog", "ready", "in_progress", "blocked", "review", "in_qa", "done"];
+    const board = tab.getByRole("region", { name: "Kanban board" });
+    const order = () => board.locator(".wm-lane").evaluateAll(lanes => lanes.map(lane => lane.dataset.status));
+    const lane = status => board.locator(`[data-status="${status}"]`);
+    const controls = tab.locator(".wm-column-controls");
+    const before = writes.length;
+
+    await tab.goto(engineering);
+    await board.waitFor();
+    assert.deepEqual(await order(), defaults);
+    await lane("backlog").getByTitle("Drag Backlog column").dragTo(lane("ready"), {targetPosition: {x: 155, y: 18}});
+    const moved = ["ready", "backlog", ...defaults.slice(2)];
+    assert.deepEqual(await order(), moved);
+    await tab.reload();
+    await board.waitFor();
+    assert.deepEqual(await order(), moved);
+
+    await tab.goto(qa);
+    await board.waitFor();
+    assert.deepEqual(await order(), defaults);
+    await controls.locator("summary").press("Enter");
+    await controls.getByRole("button", {name: "Move Ready right", exact: true}).press("Enter");
+    const qaCustom = ["backlog", "in_progress", "ready", ...defaults.slice(3)];
+    assert.deepEqual(await order(), qaCustom);
+    await tab.reload();
+    await board.waitFor();
+    assert.deepEqual(await order(), qaCustom);
+
+    await tab.evaluate(() => localStorage.setItem("squash:work-board:engineering", JSON.stringify({
+      order: ["ready", "backlog", "blocked", "unknown", "in_progress", "blocked", "review", "done", "in_qa"],
+      settings: {blocked: {hidden: true}, ready: {width: 280}},
+    })));
+    await tab.goto(engineering);
+    await board.waitFor();
+    assert.deepEqual(await order(), ["ready", "backlog", "blocked", "in_progress", "review", "in_qa", "done"]);
+    assert.equal(await lane("blocked").isVisible(), false);
+    assert.equal(Math.round((await lane("ready").boundingBox()).width), 280);
+    await controls.locator("summary").click();
+    await controls.getByRole("button", {name: "Reset columns", exact: true}).click();
+    assert.deepEqual(await order(), defaults);
+    await tab.reload();
+    await board.waitFor();
+    assert.deepEqual(await order(), defaults);
+    assert.equal(await lane("blocked").isVisible(), true);
+
+    await tab.goto(qa);
+    await board.waitFor();
+    assert.deepEqual(await order(), qaCustom);
+    await controls.locator("summary").click();
+    await controls.getByRole("button", {name: "Reset columns", exact: true}).click();
+    assert.deepEqual(await order(), defaults);
+    assert.equal(writes.length, before);
+    await tab.context().close();
+  });
+
   const page = await open();
   const touchPage = await open(true);
   await t.test("project workspaces preserve keyboard navigation and fit wide and narrow layouts", async () => {
