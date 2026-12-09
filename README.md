@@ -55,7 +55,7 @@ Use the GitHub repositories tab in Project Settings to connect GitHub and manage
 
 ## Local development and release
 
-Set `VITE_API_BASE_URL` in a frontend `.env` file to point at a running [Crossworld backend](https://github.com/Rduffard/crossworld_backend_mern). Then run:
+Set `VITE_API_BASE_URL` in a frontend `.env` file to point at a running [Squash backend](https://github.com/Rduffard/crossworld_backend). Then run:
 
 ```sh
 npm ci
@@ -66,7 +66,7 @@ npm run build
 
 For the Work Tree planning regression, start the native disposable ASP.NET/PostgreSQL fixture described in the Crossworld backend README. Enable lifecycle writes and give fixture actor 2 a planning grant on project `100000000000000000000001`. Set `SQUASH_ROADMAP_API` to the fixture API origin and run `node --test tests/roadmap-browser.mjs`. The test uses synthetic authentication and writes only to that fixture.
 
-The browser regression suite uses the pinned release backend, a disposable MongoDB replica set and Playwright Chromium. Set `SQUASH_BACKEND_DIR` to the backend checkout and run `npm run test:browser`. The [release workflow](.github/workflows/deploy.yml) provisions these dependencies and deploys after the tests and production backend revision check pass.
+The full browser regression uses Playwright Chromium and the disposable Workshop PostgreSQL backend on loopback port 5087. Start the native fixture with lifecycle writes enabled, install Chromium using `npx playwright install chromium`, and run `npm run test:browser`. Supply `SQUASH_TEST_PSQL` and `CROSSWORLD_FIXTURE_PG_PORT` for a local PostgreSQL fixture when needed. The private backend's ASP.NET Core workflow provides the same isolated browser coverage. The [deployment workflow](.github/workflows/deploy.yml) runs lint and frontend unit checks and requires the verified API and Identity revisions before deployment.
 
 Built by Romain Duffard. [Original project walkthrough](https://drive.google.com/file/d/1DIwfEbfLLPEC31r-mL7Kx7jRrh3YA7Bg/view?usp=sharing)
 

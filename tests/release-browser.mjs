@@ -1,25 +1,12 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { seedWork, startBrowserFixture } from "./postgres-browser-fixture.mjs";
 import { chromium } from "playwright";
 import { verifyRoadmapCounts } from "./roadmap-render-checks.mjs";
 import { build } from "vite";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
-const backend = resolve(process.env.SQUASH_BACKEND_DIR || "../crossworld_backend");
-const require = createRequire(resolve(backend, "package.json"));
-const { startTestMongo } = await import(pathToFileURL(resolve(backend, "tests/support/mongo-fixture.mjs")));
-const { startHttp, stopHttp } = await import(pathToFileURL(resolve(backend, "tests/helpers/http.mjs")));
-process.env.JWT_SECRET = "disposable-squash-browser-fixture";
-const express = require("express");
-const mongoose = require("mongoose");
-const app = express();
-app.use(express.json());
-for (const mod of ["auth", "users", "squash"]) {
-  app.use("/" + mod, require(resolve(backend, "src/modules", mod, "routes")));
-}
 const dist = await mkdtemp(resolve(tmpdir(), "squash-browser-"));
 const evidence = process.env.SQUASH_BROWSER_EVIDENCE;
 async function screenshot(page, name, fullPage = false) {
@@ -52,17 +39,10 @@ function simulateTabReturn(page, elapsed) {
     window.dispatchEvent(new Event("focus"));
   }, elapsed);
 }
-app.use(express.static(dist));
-app.get(/^(?!\/(?:auth|users|squash)\b).*/, (_req, res) => res.sendFile(resolve(dist, "index.html")));
-app.use(require("celebrate").errors(), require(resolve(backend, "src/core/middleware/errorHandler")));
-
-const hooks = [];
 let server;
 let browser;
 try {
-  const { uri } = await startTestMongo({ after: hook => hooks.push(hook) });
-  await mongoose.connect(uri);
-  server = await startHttp(app);
+  server = await startBrowserFixture(dist);
   const origin = "http://127.0.0.1:" + server.address().port;
   process.env.VITE_API_BASE_URL = origin;
   await build({ build: { outDir: dist, emptyOutDir: false } });
@@ -74,7 +54,6 @@ try {
     body: JSON.stringify({ ...credentials, name: "Browser Owner" }),
   });
   assert.equal(signup.status, 201);
-  const ownerId = (await signup.json())._id;
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   page.setDefaultTimeout(30000);
@@ -175,9 +154,6 @@ try {
   const root = origin + "/squash/projects/" + project._id + "/work";
   const token = await page.evaluate(() => JSON.parse(localStorage.getItem("cw_auth")).token);
   const auth = { Authorization: "Bearer " + token };
-  const Project = require(resolve(backend, "src/modules/squash/projects/model"));
-  // Existing records did not store visibility or a per-member role mapping.
-  await Project.updateOne({ _id: project._id }, { $unset: { visibility: "", memberRoles: "", accessRevision: "" } });
   const publicPage = await browser.newPage();
   const share = origin + "/public/project/" + project._id;
   await publicPage.goto(share);
@@ -217,8 +193,8 @@ try {
   const member = { email: "member@example.com", password: credentials.password };
   const registration = await page.request.post(origin + "/auth/signup", { data: { ...member, name: "Fixture Member" } });
   assert.equal(registration.status(), 201);
-  const signIn = await page.request.post(origin + "/auth/signin", { data: member });
   const registered = await registration.json();
+  const signIn = await page.request.post(origin + "/auth/signin", { data: member });
   const memberAuth = { Authorization: "Bearer " + (await signIn.json()).token };
   assert.equal((await page.request.get(root, { headers: memberAuth })).status(), 404);
   const memberPage = await browser.newPage();
@@ -230,7 +206,7 @@ try {
   await memberPage.getByRole("button", { name: "Log in", exact: true }).click();
   await memberPage.waitForURL(selectedPath);
   await memberPage.getByText("Project unavailable", { exact: true }).waitFor();
-  await Project.updateOne({ _id: project._id }, { $addToSet: { members: registered._id } });
+  assert.equal((await page.request.post(root.replace(/\/work$/, "/members"), { headers: auth, data: {email: member.email, role: "worker"} })).status(), 200);
   await memberPage.reload();
   await memberPage.getByLabel("Kanban board").waitFor();
   const ownerGraph = await page.request.get(root, { headers: auth });
@@ -238,9 +214,9 @@ try {
     headers: { ...memberAuth, "If-None-Match": ownerGraph.headers().etag },
   });
   assert.equal(memberGraph.status(), 200);
-  const legacyMembership = await memberGraph.json();
-  assert.equal(legacyMembership.role, "worker");
-  assert.equal(legacyMembership.canAddMembers, false);
+  const memberAccess = await memberGraph.json();
+  assert.equal(memberAccess.role, "worker");
+  assert.equal(memberAccess.canAddMembers, false);
   await activeProject(page).getByRole("link", { name: "Project Settings", exact: true }).click();
   await projectSettings.getByRole("button", { name: "Members", exact: true }).click();
   const roleSelector = projectSettings.getByRole("combobox", { name: "Role for Fixture Member" });
@@ -493,8 +469,8 @@ try {
   await page.goto(overviewPath);
   await page.getByRole("link", { name: "GitHub repository", exact: true }).waitFor();
   await activeProject(page).getByRole("link", { name: "Project Settings", exact: true }).click();
-  // The pinned legacy release fixture lacks the native repository association API.
-  // Adapt its legacy project field so the browser exercises the current settings UI.
+  // GitHub is deliberately disconnected in this fixture. Exercise the settings UI
+  // with a deterministic repository record while preserving real project writes.
   await page.route("**/github/repositories", async route => {
     if (route.request().method() === "PATCH") {
       assert.deepEqual(route.request().postDataJSON(), { version: 0, id: 0, remove: true });
@@ -624,8 +600,6 @@ try {
   await listAlert.getByRole("button", { name: "Retry" }).click();
   await listAlert.waitFor({ state: "hidden" });
 
-  const removed = await Project.create({ name: "Removed fixture", slug: "removed-fixture", owner: project.owner, members: [project.owner] });
-  await Project.deleteOne({ _id: removed._id });
   await page.goto(origin + "/projects/removed-fixture");
   await page.getByText("Project unavailable", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Kanban board").count(), 0);
@@ -822,12 +796,7 @@ try {
   await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
   const historicalMilestone = await createFixture({ title: "Historical milestone", type: "milestone" });
   const historicalRelease = await createFixture({ title: "Historical release", type: "release" });
-  const { Graph } = require(resolve(backend, "src/modules/squash/work/model"));
-  const historySeed = await Graph.updateOne({ _id: project._id, "items.id": historicalRelease.id }, {
-    $set: { "items.$.parentId": historicalMilestone.id },
-    $inc: { revision: 1 },
-  });
-  assert.equal(historySeed.modifiedCount, 1);
+  seedWork(project._id, historicalRelease.id, { parentId: historicalMilestone.id });
   await page.goto(overviewPath + "/tickets/" + historicalRelease.number);
   const historicalParent = dialog.getByLabel("Parent", { exact: true });
   await historicalParent.waitFor();
@@ -1333,6 +1302,8 @@ try {
     assert.equal(await mobileLinty.locator("canvas").isVisible(), false);
     await visitor.getByRole("link", { name: "Explore the public demo", exact: true }).click();
     const publicPath = origin + "/public/project/" + fixtureId;
+    const openPublishedFixture = () => visitor.locator("a[href=\"/public/project/" + fixtureId + "\"]").click();
+    await openPublishedFixture();
     await visitor.waitForURL(publicPath);
     await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
     assert.equal(await visitor.getByRole("link", { name: "Crossworld Creative", exact: true }).getAttribute("href"),
@@ -1398,6 +1369,7 @@ try {
     await visitor.getByLabel("Email").waitFor();
     assert.ok(await fitsViewport());
     await visitor.getByRole("link", { name: "Public demo", exact: true }).click();
+    await openPublishedFixture();
     await visitor.waitForURL(publicPath);
     await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
     await visitor.getByRole("link", { name: "Home", exact: true }).click();
@@ -1417,9 +1389,7 @@ try {
       assert.equal(headers.cookie, undefined);
     }
     assert.equal((await visitor.request.get(fixtureRoot + "/work")).status(), 401);
-    const admission = process.env.SQUASH_ADMISSION_ACCOUNT_IDS;
-    process.env.SQUASH_ADMISSION_ACCOUNT_IDS = ownerId;
-    try {
+    {
       const unadmitted = { email: "unadmitted@example.com", password: "Fixture-test-123!" };
       assert.equal((await visitor.request.post(origin + "/auth/signup", {
         data: { ...unadmitted, name: "Unadmitted Browser" },
@@ -1431,18 +1401,20 @@ try {
       await visitor.getByRole("heading", { name: "Squash workspace access" }).waitFor();
       assert.equal(await visitor.getByRole("button", { name: "New project", exact: true }).count(), 0);
       await visitor.getByRole("link", { name: "Explore the public demo", exact: true }).click();
+      await openPublishedFixture();
       await visitor.getByRole("heading", { name: fixtureName, exact: true }).waitFor();
       assert.ok(await fitsViewport());
       await visitor.goto(origin + "/dashboard");
       await visitor.getByRole("button", { name: "Sign out to switch accounts" }).click();
       await visitor.waitForURL(origin + "/login");
       await visitor.getByLabel("Email").waitFor();
-    } finally {
-      if (admission === undefined) delete process.env.SQUASH_ADMISSION_ACCOUNT_IDS;
-      else process.env.SQUASH_ADMISSION_ACCOUNT_IDS = admission;
     }
+    const unpublished = await page.request.patch(fixtureRoot + "/demo", {headers: auth, data: {itemIds: [], confirmed: true}});
+    assert.equal(unpublished.status(), 200, await unpublished.text());
+    await visitor.goto(origin + "/public/demo");
+    await visitor.waitForURL(origin + "/public/project/100000000000000000000001");
     await Promise.all([visitor.close(), signedVisitor.close()]);
-    console.log("Public demo navigation, read-only workspace, hierarchy, ticket links and data isolation passed");
+    console.log("Public demo catalog and single-project redirect, read-only workspace, hierarchy, ticket links and data isolation passed");
   }
 
   await page.getByRole("link", { name: "My Work", exact: true }).click();
@@ -1532,9 +1504,7 @@ try {
   });
   const historicalDelivery = await addTicket({ title: "Historical delivery fixture", type: "release" });
   await addTicket({ title: "Verified delivery fixture", status: "done", parentId: historicalDelivery.id });
-  await Graph.updateOne({ _id: fixtureId, "items.id": baselineAudit.id }, {
-    $set: { "items.$.status": "done" }, $inc: { revision: 1 },
-  });
+  seedWork(fixtureId, baselineAudit.id, {status: "done"});
   await page.goto(fixtureOverview);
   const achievements = page.getByRole("region", { name: "Completed achievements" });
   await achievements.getByText("Recorded audit · No delivery scope", { exact: true }).waitFor();
@@ -1657,12 +1627,13 @@ try {
   const { _id: versionedId, slug: versionedSlug } = await versionedProject.json();
   const versionedRoot = `${projectList}/${versionedId}/work`;
   for (const [title, version, days, readiness, delivery] of [
-    ["Recorded version", "1.0.0", 30, true, { at: new Date().toISOString() }],
+    ["Recorded version", "1.0.0", 30, true, true],
     ["Ready version", "1.1.0", 20, true, null],
     ["Gated version", "1.2.0", 10, false, null],
   ]) {
     const release = await page.request.post(versionedRoot, {
-      headers: auth, data: { title, type: "release", dueDate: daysAway(days) },
+      headers: auth, data: { title, type: "release", dueDate: daysAway(days), releaseVersion: version,
+        releaseMode: "scheduled", criteria: readiness ? [] : [{text: "Review release evidence", done: false}] },
     });
     assert.equal(release.status(), 201, await release.text());
     const { id } = await release.json();
@@ -1670,11 +1641,14 @@ try {
       headers: auth, data: { title: `Verified work for ${version}`, parentId: id, status: "done" },
     });
     assert.equal(work.status(), 201, await work.text());
-    const result = await Graph.updateOne({ _id: versionedId, "items.id": id }, {
-      $set: { "items.$.releaseVersion": version, "items.$.releaseReady": readiness, "items.$.releaseDelivery": delivery },
-      $inc: { revision: 1 },
-    });
-    assert.equal(result.modifiedCount, 1);
+    const graph = await (await page.request.get(versionedRoot, {headers: auth})).json();
+    assert.equal(graph.items.find(item => item.id === id).releaseReady, readiness);
+    if (delivery) {
+      const recorded = await page.request.post(versionedRoot + "/" + id + "/release-delivery", {
+        headers: auth, data: {revision: graph.revision, evidence: "Isolated browser release verification"},
+      });
+      assert.equal(recorded.status(), 200, await recorded.text());
+    }
   }
   for (const [device, browserPage] of [["desktop", page], ["mobile", mobile]]) {
     await browserPage.goto(`${origin}/projects/${versionedSlug}`);
@@ -2000,8 +1974,6 @@ try {
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();
-  if (server) await stopHttp(server);
-  await mongoose.disconnect();
-  for (const hook of hooks) await hook();
+  if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   await rm(dist, { recursive: true, force: true });
 }
