@@ -14,6 +14,8 @@ const bugTransitions = {
 export const severity = { minor: "Minor", moderate: "Moderate", major: "Major", critical: "Critical" };
 export const disciplines = { engineering: "Engineering", qa: "QA" };
 export const bugsForQA = new Set(["review", "in_qa"]);
+export const bugTriageStages = ["backlog", "ready", "deferred"];
+export const bugTriageDispositions = ["backlog", "ready", "deferred", "rejected"];
 export function ticketStatuses(type, status, role) {
   if (type !== "bug") return statuses;
   const allowed = [status || "backlog", ...(bugTransitions[status] || [])];

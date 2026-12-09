@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import ProjectDescription from "./ProjectDescription.jsx";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
-import { bugsForQA, bugStatuses, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types, workTreeGroups } from "./workModel.js";
+import { bugsForQA, bugStatuses, bugTriageStages, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types, workTreeGroups } from "./workModel.js";
 import "./ProjectOverview.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -104,9 +104,9 @@ function TextAction({ children, onClick }) {
   </button>;
 }
 
-function WorkspaceLink({ view, format, navigate, workspacePath, children }) {
+function WorkspaceLink({ view, format, search, navigate, workspacePath, children }) {
   if (!workspacePath) return <TextAction onClick={() => navigate(view, format)}>{children}</TextAction>;
-  return <Link className="sq-overview-action" to={workspacePath(view, format)}>{children}<ArrowRight size={15} aria-hidden="true" /></Link>;
+  return <Link className="sq-overview-action" to={workspacePath(view, format) + (search || "")}>{children}<ArrowRight size={15} aria-hidden="true" /></Link>;
 }
 
 function TicketLink({ item, edit, children }) {
@@ -233,7 +233,7 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
   const ownAssignments = assignments.filter(item => item.assigneeId && item.assigneeId === model.actorId);
   const surfacedWork = ownAssignments.length ? ownAssignments : assignments;
   const objectives = active.filter(item => item.type === "objective" && !targetComplete(item));
-  const triage = defects.filter(item => item.status === "backlog");
+  const triage = defects.filter(item => bugTriageStages.includes(item.status));
   const unassigned = assignments.filter(item => !item.assigneeId).length;
   const repo = /^[^/]+\/[^/]+$/.test(project.repoFullName || "") ? project.repoFullName.split("/").map(encodeURIComponent).join("/") : null;
 
@@ -253,7 +253,7 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
       <WorkspaceLink view="tree" {...{ navigate, workspacePath }}>Work Tree</WorkspaceLink>
       <WorkspaceLink view="engineering-work" format="list" {...{ navigate, workspacePath }}>Engineering work list</WorkspaceLink>
       <WorkspaceLink view="qa-work" format="list" {...{ navigate, workspacePath }}>QA work list</WorkspaceLink>
-      <WorkspaceLink view="bugs" {...{ navigate, workspacePath }}>Bug triage</WorkspaceLink>
+      <WorkspaceLink view="bugs" search="?queue=triage" {...{ navigate, workspacePath }}>Bug triage</WorkspaceLink>
       {model.canAddMembers && <WorkspaceLink view="settings" {...{ navigate, workspacePath }}>Project Settings</WorkspaceLink>}
     </nav>
 
@@ -300,7 +300,7 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
           </FocusSection>
           <div id="squash-project-defects" className="sq-overview-anchor" tabIndex={-1}>
             <FocusSection heading="Open defects" icon={Bug} action={<TextAction onClick={() => navigate("bugs")}>Open bugs</TextAction>}>
-              <p className="sq-overview-note">{triage.length} awaiting triage</p>
+              <p className="sq-overview-note">{triage.length} in triage</p>
               <BriefList entries={defects} empty="No open defects."
                 render={item => <li key={item.id}><TicketLink {...{ item, edit }} />
                   <small><Status item={item} /> · {priorities[item.priority]} priority</small></li>} />

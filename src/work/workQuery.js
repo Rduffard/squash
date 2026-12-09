@@ -13,7 +13,7 @@ const selectors = {
   sort: value => Object.hasOwn(workSorts, value),
   severity: value => Object.hasOwn(severity, value),
   status: value => Object.hasOwn(bugStatuses, value),
-  queue: value => ["development", "handoff", "all", "validation", "review", "in_qa", "done"].includes(value),
+  queue: value => ["triage", "development", "handoff", "all", "validation", "review", "in_qa", "done"].includes(value),
 };
 
 export function readWorkQuery(search = "") {
@@ -91,7 +91,7 @@ export function filtersForView(filters, view) {
   if (view === "bugs" || view === "qa-bugs") {
     return {
       ...common, itemType: "", severity: defectSeverity,
-      queue: (view === "bugs" ? ["development", "handoff", "all"] : ["validation", "review", "in_qa", "done"]).includes(queue) ? queue : "",
+      queue: (view === "bugs" ? ["triage", "development", "handoff", "all"] : ["validation", "review", "in_qa", "done"]).includes(queue) ? queue : "",
       status: view === "bugs" ? status : "",
     };
   }

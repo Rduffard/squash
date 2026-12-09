@@ -2,12 +2,13 @@ import React, { useId, useState } from "react";
 import { ArrowUpRight, Bug, CheckCircle2, ClipboardCheck, FlaskConical, Inbox, List, Search, SlidersHorizontal } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
 import WorkTable from "./WorkTable.jsx";
-import { bugStatuses, disciplines, itemLabel, priorities, severity } from "./workModel.js";
+import { bugStatuses, bugTriageStages, disciplines, itemLabel, priorities, severity } from "./workModel.js";
 import { matchesWorkFilters, readWorkQuery, workComparator, workSorts } from "./workQuery.js";
 import "./defectWorkspace.css";
 
 const engineeringQueues = [
   { id: "development", title: "Needs development", stages: ["backlog", "ready", "in_progress"], icon: Bug },
+  { id: "triage", title: "Triage", stages: bugTriageStages, icon: Inbox },
   { id: "handoff", title: "With QA", stages: ["review", "in_qa"], icon: ClipboardCheck },
   { id: "all", title: "All bugs", stages: Object.keys(bugStatuses), icon: List },
 ];
@@ -42,7 +43,7 @@ export default function DefectWorkspace({ model, people, items, qa, edit, select
     (!filters.severity || item.severity === filters.severity) &&
     matchesWorkFilters(item, activeFilters, {
       ready: qa ? item => !item.archivedAt && item.status === "review" && blockersFor(item).length === 0 : undefined,
-      searchFields: [item.reproduction, item.expected, item.actual, items.get(item.testingTaskId)?.title],
+      searchFields: [item.reproduction, item.expected, item.actual, items.get(item.testingTaskId)?.title, items.get(item.parentId)?.title],
     })).sort(workComparator(sort));
 
   const extras = [
@@ -53,9 +54,10 @@ export default function DefectWorkspace({ model, people, items, qa, edit, select
       return source ? <button type="button" className="wm-item-title" onClick={() => edit(source)}>{itemLabel(source)}</button> : "—";
     } },
     { id: "actions", label: "Actions", width: 145, required: true, render: item => {
-      const action = evidenceActions[item.status];
+      const triage = !qa && !["review", "in_qa"].includes(item.status);
+      const action = triage ? "Open triage" : evidenceActions[item.status];
       return action ? <button type="button" className="wm-defect-evidence" aria-label={action + " for " + itemLabel(item)}
-        onClick={() => edit(item, "verification")}>{action}<ArrowUpRight aria-hidden="true" size={14} /></button> : "—";
+        onClick={() => edit(item, triage ? "triage" : "verification")}>{action}<ArrowUpRight aria-hidden="true" size={14} /></button> : "—";
     } },
   ];
 

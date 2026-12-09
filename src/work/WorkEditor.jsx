@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
-import { accessDenied, canRecoverDraft, draftFor, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, optionMap, parentTypes, planningTypes, priorities, projectAccessLost, bugStatuses, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
+import { accessDenied, canRecoverDraft, draftFor, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, optionMap, parentTypes, planningTypes, priorities, projectAccessLost, bugStatuses, bugTriageDispositions, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
 import "./ticketEditor.css";
 
 import { classificationOptions } from "./workQuery.js";
@@ -51,7 +51,7 @@ function formatDate(value) {
 const emptyVerification = { testedRevision: "", outcome: "pass", evidence: "" };
 
 function WorkHistory({ detail, people, items }) {
-  const titles = { ...statuses, ...(detail.type === "bug" && bugStatuses), ...types, ...priorities };
+  const titles = { ...statuses, ...(detail.type === "bug" && bugStatuses), ...types, ...priorities, ...severity };
   function display(value) {
     if (value == null || value === "") return "None";
     if (Array.isArray(value)) return value.map(display).join(", ") || "None";
@@ -60,7 +60,7 @@ function WorkHistory({ detail, people, items }) {
   }
   const fields = {
     title: "Title", description: "Description", type: "Type", status: "Status",
-    priority: "Priority", assigneeId: "Assignee", parentId: "Parent",
+    priority: "Priority", severity: "Severity", assigneeId: "Assignee", parentId: "Parent",
     prerequisiteIds: "Prerequisites", labels: "Labels", criteria: "Acceptance criteria",
     estimate: "Estimate", actualMinutes: "Time spent", startDate: "Start date", dueDate: "Due date", sprintId: "Sprint",
   };
@@ -456,7 +456,14 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         }
       }
       if (!planningTypes.has(draft.type) || model.canPlanRoadmap !== true) delete payload.roadmapOrder;
-      if (scope) {
+      if (section === "triage") {
+        const fields = ["status", "priority", "severity", "assigneeId", "parentId"];
+        for (const key of Object.keys(payload)) {
+          if (key !== "version" && key !== "reason" &&
+            (!fields.includes(key) || payload[key] === baseline.current.draft[key])) delete payload[key];
+        }
+        if (!["deferred", "rejected"].includes(payload.status)) delete payload.reason;
+      } else if (scope) {
         for (const key of Object.keys(payload)) {
           if (key !== "parentId" && key !== "version") delete payload[key];
         }
@@ -530,11 +537,17 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
     });
   }
 
-  const showsForm = (scope || section === "plan" || (section === "details" && !selection.scopeOnly)) && !pending && !readOnly;
+  const triage = section === "triage";
+  const triageEditable = detail && !["review", "in_qa"].includes(detail.status) && !selection.scopeOnly;
+  const showsForm = (scope || section === "plan" || (triage && triageEditable) ||
+    (section === "details" && !selection.scopeOnly)) && !pending && !readOnly;
   const displayed = current || selection;
   const scheduledRelease = model.supportsReleasePlanning && draft.type === "release" && draft.releaseMode === "scheduled";
   const outcome = displayed.type === "bug" ? bugStatuses : statuses;
   const parent = model.items.find(item => item.id === displayed.parentId);
+  const sourceTask = model.items.find(item => item.id === displayed.testingTaskId);
+  const triageOptions = Object.fromEntries(Object.entries(ticketStatuses("bug", detail?.status, model.role))
+    .filter(([status]) => status === detail?.status || bugTriageDispositions.includes(status)));
   const prerequisites = (displayed.prerequisiteIds || []).map(key => others.find(item => item.id === key)).filter(Boolean);
 
   const unmet = [...new Set([...(displayed.waitingOn || []), ...(displayed.revalidationIds || [])])];
@@ -546,13 +559,13 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} subtitle={id ? displayed.title : undefined}
     onClose={dismiss} busy={busy} drawer>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
-      {[["details", "Details"],
+      {[...(selection.section === "triage" ? [["triage", "Triage"]] : []), ["details", "Details"],
         ...(!readOnly && planningTypes.has(displayed.type) ? [["plan", "Plan"]] : []),
         ...(displayed.type === "release" ? [["release", "Release details"]] : []),
         ...(selection.section === "scope" ? [["scope", "Planning scope"]] : []),
         ["discussion", "Discussion"], ...(selection.type === "bug" || selection.discipline === "qa" ? [["verification", "Verification"]] : []), ["history", "History"]].map(([key, name]) =>
         <button type="button" key={key} aria-pressed={section === key} onClick={() => {
-          const edits = ["details", "scope", "plan"].includes(key);
+          const edits = ["details", "scope", "plan", "triage"].includes(key);
           if (edits && key !== editingSection.current && editedDetails) {
             setError("Save or discard your edits before changing the editing section.");
           } else {
@@ -566,6 +579,43 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       {error && <p className="wm-error" role="alert">{error}</p>}
       {detailError && <p className="wm-error" role="alert">{detailError} <button type="button"
         onClick={() => setDetailRequest(value => value + 1)}>Retry loading ticket</button></p>}
+      {triage && <>
+        <dl className="wm-ticket-facts">
+          <div><dt>Status</dt><dd>{bugStatuses[displayed.status]}</dd></div>
+          <div><dt>Severity</dt><dd>{severity[displayed.severity] || "Unspecified"}</dd></div>
+          <div><dt>Priority</dt><dd>{priorities[displayed.priority]}</dd></div>
+          <div><dt>Assignee</dt><dd>{displayed.assigneeId ? people[displayed.assigneeId] || "Former or unavailable member" : "Unassigned"}</dd></div>
+          {parent && <div><dt>Parent</dt><dd>{relatedLink(parent)}</dd></div>}
+          {sourceTask && <div><dt>Found in</dt><dd>{relatedLink(sourceTask)}</dd></div>}
+        </dl>
+        {["description", "reproduction", "expected", "actual"].map((key, index) => displayed[key] &&
+          <section className="wm-ticket-copy" key={key}>
+            <h3>{["Description", "Reproduction steps", "Expected result", "Actual result"][index]}</h3><p>{displayed[key]}</p>
+          </section>)}
+        {detail?.attachments.length > 0 && <section className="wm-ticket-copy"><h3>Evidence attachments</h3>
+          {detail.attachments.map(attachment => <div className="wm-attachment" key={attachment.id}>
+            <button type="button" disabled={busy} onClick={() => download(attachment)}>{attachment.name}</button>
+          </div>)}
+        </section>}
+        {showsForm && <form id={formId} className="wm-form wm-ticket-form" onSubmit={save} inert={busy}>
+          <label>Disposition<Select options={triageOptions} value={draft.status}
+            onChange={event => field("status", event.target.value)} /></label>
+          <label>Priority<Select options={priorities} value={draft.priority}
+            onChange={event => field("priority", event.target.value)} /></label>
+          <label>Severity<Select options={severity} placeholder={!draft.severity ? "Unspecified" : undefined}
+            value={draft.severity || ""} onChange={event => field("severity", event.target.value)} /></label>
+          {model.role === "owner" && <label>Assignee<Select placeholder="Unassigned" options={assignees}
+            disabledOption={unavailableAssignee ? { id: draft.assigneeId, label: assignmentLabel } : null}
+            value={draft.assigneeId || ""} onChange={event => field("assigneeId", event.target.value || null)} /></label>}
+          {model.role === "owner" && <label>Route to parent<Select placeholder="No parent" options={optionMap(parents)}
+            disabledOption={parent && !parents.includes(parent) ? { id: parent.id, label: itemLabel(parent) } : null}
+            value={draft.parentId || ""} onChange={event => field("parentId", event.target.value || null)} /></label>}
+          {["rejected", "deferred"].includes(draft.status) && detail.status !== draft.status &&
+            <label className="wm-field-wide">Reason<textarea required maxLength={2000}
+              value={draft.reason || ""} onChange={event => field("reason", event.target.value)} /></label>}
+        </form>}
+        {!detail && !detailError && <p role="status">Loading triage evidence…</p>}
+      </>}
       {section === "details" && !selection.scopeOnly && current && !current.releaseVersion && (current.complete || current.status === "done") && <div className="wm-actions wm-ticket-state">
         <span>{current.complete ? "Verified complete" : isRecordedAudit(current)
           ? "Recorded audit · No delivery scope" : "Historical Done"}</span>
@@ -627,7 +677,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           <button type="button" onClick={() => remember(null)}>Discard pending submission</button>
         </>}
       </div>}
-      {showsForm && <form id={formId} className="wm-form wm-ticket-form" onSubmit={save} inert={busy}
+      {showsForm && !triage && <form id={formId} className="wm-form wm-ticket-form" onSubmit={save} inert={busy}
         onInvalidCapture={event => {
           const group = event.target.closest("details");
           if (group) group.open = true;
@@ -921,8 +971,8 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         {(showsForm || retainedDraft) && <button type="button" disabled={busy} onClick={onClose}>
           {retainedDraft ? (!id || validatingRecovered ? "Discard draft" : "Discard changes") : "Cancel"}
         </button>}
-        {showsForm && <button className="wm-primary" type="submit" form={formId} disabled={busy}>
-          {busy ? "Saving…" : id ? "Save changes" : "Create item"}
+        {showsForm && <button className="wm-primary" type="submit" form={formId} disabled={busy || (triage && !editedDetails)}>
+          {busy ? "Saving…" : triage ? "Save triage" : id ? "Save changes" : "Create item"}
         </button>}
         {!showsForm && !retainedDraft && <button type="button" disabled={busy} onClick={dismiss}>Close</button>}
       </div>
