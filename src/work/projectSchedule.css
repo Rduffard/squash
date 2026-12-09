@@ -118,13 +118,6 @@
   text-underline-offset: 0.2em;
 }
 
-.wm-schedule-count {
-  min-width: 1rem;
-  border-radius: 1em;
-  background: color-mix(in srgb, currentColor 19%, transparent);
-  font-size: 0.72rem;
-}
-
 .wm-schedule-agenda > li {
   display: grid;
   grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr);
@@ -191,5 +184,101 @@
 @media (max-width: 560px) {
   .wm-schedule-tickets > li {
     flex-direction: column;
+  }
+}
+
+.wm-calendar {
+  max-width: none;
+  min-width: 0;
+}
+
+.wm-calendar-month {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.wm-calendar-week {
+  min-width: 0;
+  min-height: 7rem;
+  padding: 0.3rem;
+  border: 1px solid var(--wm-line, #364052);
+  border-radius: 0.5rem;
+}
+
+.wm-calendar .wm-calendar-day {
+  justify-self: stretch;
+}
+
+.wm-calendar .wm-calendar-event {
+  display: block;
+  min-height: 2rem;
+  padding: 0.2rem 0.45rem;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, var(--wm-accent, #f39143) 55%, var(--wm-line, #364052));
+  border-radius: 0.35rem;
+  background: color-mix(in srgb, var(--wm-accent, #f39143) 15%, transparent);
+}
+
+.wm-calendar .wm-calendar-event[data-kind="sprint"] {
+  border-style: dashed;
+}
+
+.wm-calendar .wm-calendar-event[data-kind="delivered"] {
+  border-style: double;
+}
+
+.wm-calendar .wm-calendar-event[data-continues-before] {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.wm-calendar .wm-calendar-event[data-continues-after] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.wm-calendar-event span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wm-calendar .wm-calendar-overflow {
+  min-height: 2.75rem;
+  margin-top: 0.3rem;
+}
+
+.wm-calendar-dialog {
+  box-sizing: border-box;
+  width: min(34rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1rem;
+  overflow: auto;
+  color: inherit;
+  background: var(--wm-panel, #202636);
+  border: 1px solid var(--wm-line, #364052);
+  border-radius: 0.65rem;
+}
+
+.wm-calendar-dialog[open] {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.wm-calendar-dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+@media (max-width: 560px) {
+  .wm-calendar .wm-calendar-event {
+    min-height: 2.75rem;
+    padding-inline: 0.2rem;
+  }
+
+  .wm-calendar-week {
+    min-height: 5rem;
   }
 }

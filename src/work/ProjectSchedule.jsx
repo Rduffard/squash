@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import useVisibleRefresh from "../hooks/useVisibleRefresh.js";
 import { accessDenied, itemLabel, projectAccessLost, types } from "./workModel.js";
@@ -190,59 +190,160 @@ function Sprints({ plan, tickets, edit, busy, mutate, open }) {
 }
 
 function calendarEvents(items, plan, tickets) {
-  return [
-    ...items.flatMap(item => [
-      [item.startDate, types[item.type] + " starts", "start"],
-      [item.dueDate, ["milestone", "release"].includes(item.type) ? types[item.type] + " due" : "Deadline", "due"],
-      [item.releaseDelivery?.at?.slice(0, 10), "Release delivered", "delivered"],
-    ].filter(([date]) => isDate(date)).map(([date, label, kind]) =>
-      ({ id: item.id + ":" + kind, start: date, end: date, label, item }))),
-    ...plan.sprints.map(sprint => ({
-      id: sprint.id, start: sprint.startDate, end: sprint.endDate, label: "Sprint", sprint,
-      tickets: tickets.filter(item => plan.assignments[item.id] === sprint.id),
-    })),
-  ].sort((a, b) => a.start.localeCompare(b.start) || a.label.localeCompare(b.label));
+  const dated = items.flatMap(item => {
+    const start = isDate(item.startDate) ? item.startDate : null;
+    const due = isDate(item.dueDate) ? item.dueDate : null;
+    const delivered = item.releaseDelivery?.at?.slice(0, 10);
+    const type = types[item.type];
+    const event = (kind, label, start, end = start) => ({
+      id: item.id + ":" + kind, kind, label, start, end, item, title: itemLabel(item),
+    });
+    const dates = start && due && due >= start
+      ? [event("period", type, start, due)]
+      : [
+        ...(start ? [event("start", type + " starts", start)] : []),
+        ...(due ? [event("due", ["milestone", "release"].includes(item.type) ? type + " due" : "Deadline", due)] : []),
+      ];
+    if (isDate(delivered)) dates.push(event("delivered", "Release delivered", delivered));
+    return dates;
+  });
+  return [...dated, ...plan.sprints.map(sprint => ({
+    id: sprint.id, kind: "sprint", start: sprint.startDate, end: sprint.endDate, label: "Sprint",
+    title: sprint.name, sprint, tickets: tickets.filter(item => plan.assignments[item.id] === sprint.id),
+  }))].sort((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end) || a.title.localeCompare(b.title));
 }
 
-function Calendar({ items, plan, tickets, open }) {
+const visibleLanes = 3;
+const covers = (event, date) => event.start <= date && event.end >= date;
+
+function calendarWeeks(monthStart, dates, events) {
+  const offset = (monthStart.getUTCDay() + 6) % 7;
+  return Array.from({ length: Math.ceil((offset + dates) / 7) }, (_, week) => {
+    const days = Array.from({ length: 7 }, (_, column) => {
+      const day = week * 7 + column - offset + 1;
+      if (day < 1 || day > dates) return null;
+      const date = new Date(monthStart);
+      date.setUTCDate(day);
+      return dateKey(date);
+    });
+    const first = days.find(Boolean);
+    const last = days.findLast(Boolean);
+    const lanes = [];
+    const segments = events.filter(event => event.end >= first && event.start <= last).map(event => {
+      const start = days.indexOf(event.start < first ? first : event.start) + 1;
+      const end = days.indexOf(event.end > last ? last : event.end) + 1;
+      const available = lanes.findIndex(occupied => occupied < start);
+      const lane = available < 0 ? lanes.length : available;
+      lanes[lane] = end;
+      return { event, start, end, lane };
+    });
+    return { days, first, last, segments, laneCount: lanes.length };
+  });
+}
+
+function Calendar({ items, plan, tickets, open, editSprints, busy, mutate, saveError }) {
   const today = todayKey();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [day, setDay] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+  const [sprintId, setSprintId] = useState(null);
+  const [form, setForm] = useState(closedSprintForm);
+  const detailRef = useRef(null);
+  const unscheduledRef = useRef(null);
+  const sprintTitleId = useId();
+  const triggerRef = useRef(null);
   const monthStart = readDate(month + "-01");
   const nextStart = new Date(monthStart);
   nextStart.setUTCMonth(nextStart.getUTCMonth() + 1);
   const nextMonth = dateKey(nextStart);
   const dates = new Date(nextStart.getTime() - 86_400_000).getUTCDate();
-  const offset = (monthStart.getUTCDay() + 6) % 7;
-  const events = calendarEvents(items, plan, tickets)
-    .filter(event => event.end >= month + "-01" && event.start < nextMonth);
-  const onDate = (event, date) => event.start <= date && event.end >= date;
-  const agenda = day ? events.filter(event => onDate(event, day)) : events;
+  const allEvents = calendarEvents(items, plan, tickets);
+  const events = allEvents.filter(event => event.end >= month + "-01" && event.start < nextMonth);
+  const agenda = day ? events.filter(event => covers(event, day)) : events;
+  const weeks = calendarWeeks(monthStart, dates, events);
+  const datedIds = new Set(allEvents.flatMap(event => event.item ? [event.item.id] : []));
+  const unscheduled = items.filter(item => !datedIds.has(item.id) && ["task", "subtask", "bug", "milestone", "release"].includes(item.type));
+  const sprint = allEvents.find(event => event.sprint?.id === sprintId);
+
   function changeMonth(step) {
-    monthStart.setUTCMonth(monthStart.getUTCMonth() + step);
-    setMonth(dateKey(monthStart).slice(0, 7));
+    const next = new Date(monthStart);
+    next.setUTCMonth(next.getUTCMonth() + step);
+    setMonth(dateKey(next).slice(0, 7));
     setDay(null);
+    setExpanded(null);
   }
-  return <div className="wm-schedule">
+
+  function showSprint(event, id) {
+    triggerRef.current = event.currentTarget;
+    setSprintId(id);
+    setForm(closedSprintForm);
+    detailRef.current.showModal();
+  }
+
+  function closeSprint() {
+    detailRef.current.close();
+  }
+
+  async function saveSprint(values) {
+    if (!editSprints) return;
+    const result = await mutate(form.sprint ? "/" + form.sprint.id : "", form.sprint ? "PATCH" : "POST",
+      values, form.revision);
+    if (result.ok) {
+      setForm(closedSprintForm);
+      setSprintId(result.value.id);
+    } else if (result.conflict) {
+      setForm({ ...form, reviewRequired: true });
+    }
+  }
+
+  const eventName = event => event.label + ": " + event.title + ", " + shortDate.format(readDate(event.start)) +
+    (event.end !== event.start ? " to " + shortDate.format(readDate(event.end)) : "");
+
+  return <div className="wm-schedule wm-calendar">
     <div className="wm-schedule-month">
       <button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
       <h2 aria-live="polite">{monthLabel.format(monthStart)}</h2>
       <button type="button" aria-label="Next month" onClick={() => changeMonth(1)}><ChevronRight size={18} aria-hidden="true" /></button>
-      <button type="button" onClick={() => { setMonth(today.slice(0, 7)); setDay(today); }}>Today</button>
+      <button type="button" onClick={() => { setMonth(today.slice(0, 7)); setDay(today); setExpanded(null); }}>Today</button>
+      {editSprints && <button type="button" disabled={busy} onClick={event => {
+        showSprint(event, null);
+        setForm({ ...closedSprintForm, open: true, revision: plan.revision });
+      }}>Add sprint</button>}
+      <button type="button" onClick={() => unscheduledRef.current.focus()}>Unscheduled work ({unscheduled.length})</button>
     </div>
-    <div className="wm-schedule-grid" role="group" aria-label="Calendar days">
-      {Array.from({ length: 7 }, (_, index) => <span key={"weekday-" + index} className="wm-schedule-weekday">
-        {weekdayLabel.format(readDate("2024-01-0" + (index + 1)))}
-      </span>)}
-      {Array.from({ length: offset }, (_, index) => <span key={"offset-" + index} aria-hidden="true" />)}
-      {Array.from({ length: dates }, (_, index) => {
-        const date = month + "-" + String(index + 1).padStart(2, "0");
-        const count = events.filter(event => onDate(event, date)).length;
-        return <button key={date} type="button" aria-pressed={day === date} aria-current={date === today ? "date" : undefined}
-          aria-label={dayLabel.format(readDate(date)) + (count ? ", " + count + (count === 1 ? " event" : " events") : "")}
-          onClick={() => setDay(day === date ? null : date)}>
-          {index + 1}{count > 0 && <span className="wm-schedule-count" aria-hidden="true">{count}</span>}
-        </button>;
+    <div className="wm-calendar-month" role="group" aria-label="Calendar days">
+      <div className="wm-schedule-grid" aria-hidden="true">
+        {Array.from({ length: 7 }, (_, index) => <span key={index} className="wm-schedule-weekday">
+          {weekdayLabel.format(readDate("2024-01-0" + (index + 1)))}
+        </span>)}
+      </div>
+      {weeks.map(({ days, first, last, segments, laneCount }) => {
+        const isExpanded = expanded === first;
+        const laneLimit = isExpanded ? laneCount : visibleLanes;
+        const hidden = segments.filter(segment => segment.lane >= laneLimit).length;
+        return <div className="wm-calendar-week" key={first}>
+          <div className="wm-schedule-grid" role="group" aria-label={"Week of " + shortDate.format(readDate(first))}>
+            {days.map((date, index) => date ? <button key={date} type="button" className="wm-calendar-day"
+              style={{ gridColumn: index + 1, gridRow: 1 }}
+              aria-pressed={day === date} aria-current={date === today ? "date" : undefined}
+              aria-label={dayLabel.format(readDate(date))}
+              onClick={() => setDay(day === date ? null : date)}>
+              {Number(date.slice(-2))}
+            </button> : null)}
+            {segments.filter(segment => segment.lane < laneLimit).map(({ event, start, end, lane }) =>
+              <button key={event.id} type="button" className="wm-calendar-event" data-kind={event.kind}
+                style={{ gridColumn: start + " / " + (end + 1), gridRow: lane + 2 }}
+                data-continues-before={event.start < first || undefined} data-continues-after={event.end > last || undefined}
+                aria-label={eventName(event)} title={eventName(event)}
+                onClick={event.sprint ? click => showSprint(click, event.sprint.id) : () => open(event.item)}>
+                <span>{event.title}</span>
+              </button>)}
+          </div>
+          {laneCount > visibleLanes && <button type="button" className="wm-calendar-overflow" aria-expanded={isExpanded}
+            onClick={() => setExpanded(isExpanded ? null : first)}>
+            {isExpanded ? "Show fewer events" : hidden + " more " + (hidden === 1 ? "event" : "events")}
+          </button>}
+        </div>;
       })}
     </div>
     <section className="wm-schedule-panel" aria-label="Calendar agenda">
@@ -255,13 +356,40 @@ function Calendar({ items, plan, tickets, open }) {
           {event.end !== event.start && <> to <DateText date={event.end} /></>}</div>
         <div>
           <small>{event.label}</small>
-          {event.item ? <TicketButton item={event.item} open={open} /> : <>
-            <strong>{event.sprint.name}</strong>
-            {event.tickets.length > 0 && <ul>{event.tickets.map(item => <li key={item.id}><TicketButton {...{ item, open }} /></li>)}</ul>}
-          </>}
+          {event.item ? <TicketButton item={event.item} open={open} /> :
+            <button type="button" className="wm-schedule-ticket" onClick={click => showSprint(click, event.sprint.id)}>{event.title}</button>}
         </div>
       </li>)}</ul> : <p>No scheduled events {day ? "for this day." : "in this month."}</p>}
     </section>
+    <section ref={unscheduledRef} className="wm-schedule-panel" aria-label="Unscheduled work" tabIndex={-1}>
+      <h3>Unscheduled work</h3>
+      {unscheduled.length ? <ul className="wm-schedule-tickets">{unscheduled.map(item =>
+        <li key={item.id}><TicketButton item={item} open={open} /></li>
+      )}</ul> : <p>All work has calendar dates.</p>}
+    </section>
+    <dialog ref={detailRef} className="wm-calendar-dialog" aria-labelledby={sprintTitleId}
+      onClose={() => { setForm(closedSprintForm); triggerRef.current?.focus(); }}
+      onCancel={event => { if (busy) event.preventDefault(); }}>
+      <div className="wm-actions">
+        <h3 id={sprintTitleId}>{sprint?.title || "Sprint scheduling"}</h3>
+        <button type="button" disabled={busy} onClick={closeSprint}>Close</button>
+      </div>
+      {sprint && <>
+        <p><DateText date={sprint.start} /> to <DateText date={sprint.end} /></p>
+        {sprint.sprint.goal && <p className="wm-sprint-goal">{sprint.sprint.goal}</p>}
+        {sprint.tickets.length > 0 && <ul className="wm-schedule-tickets">{sprint.tickets.map(item =>
+          <li key={item.id}><TicketButton item={item} open={() => { closeSprint(); open(item); }} /></li>
+        )}</ul>}
+        {editSprints && !form.open && <button type="button" disabled={busy}
+          onClick={() => setForm({ open: true, sprint: sprint.sprint, revision: plan.revision })}>Edit sprint</button>}
+      </>}
+      {form.open && saveError && <p className="wm-error" role="alert">{saveError}</p>}
+      {editSprints && form.open && (form.reviewRequired ? <>
+        <p role="status">Review the refreshed sprint plan before editing again.</p>
+        <button type="button" onClick={() => sprint ? setForm(closedSprintForm) : closeSprint()}>Dismiss</button>
+      </> : <SprintForm key={form.sprint?.id || "new"} sprint={form.sprint} busy={busy} save={saveSprint}
+        close={() => sprint ? setForm(closedSprintForm) : closeSprint()} />)}
+    </dialog>
   </div>;
 }
 
@@ -305,12 +433,13 @@ export default function ProjectSchedule({ api, project, model, view, refresh, op
 
   const items = model.items.filter(item => !item.archivedAt);
   const tickets = items.filter(item => sprintTicketTypes.has(item.type)).sort((a, b) => a.number - b.number);
+  const editSprints = Boolean(enabled && plan && model.role === "owner" && !project.archivedAt && !loadError);
   if (view === "sprints" && !enabled) return <p className="wm-empty" role="status">Sprint planning is unavailable.</p>;
   return <>
     {loadError && <p className="wm-error" role="alert">{loadError}</p>}
     {saveError && <p className="wm-error" role="alert">{saveError}</p>}
     {enabled && !plan && !loadError && <p className="wm-empty" role="status">Loading sprint plan…</p>}
-    {view === "calendar" ? <Calendar {...{ items, tickets, open }} plan={enabled ? plan || emptyPlan : emptyPlan} /> :
-      plan && <Sprints {...{ plan, tickets, open, mutate, busy }} edit={model.role === "owner" && !project.archivedAt && !loadError} />}
+    {view === "calendar" ? <Calendar {...{ items, tickets, open, busy, mutate, saveError, editSprints }} plan={enabled ? plan || emptyPlan : emptyPlan} /> :
+      plan && <Sprints {...{ plan, tickets, open, mutate, busy }} edit={editSprints} />}
   </>;
 }
