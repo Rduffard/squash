@@ -1,8 +1,9 @@
 import React, { useId, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GitBranch, Plus } from "lucide-react";
 import { Select } from "./WorkEditor.jsx";
-import { TicketPriority, TicketStatus, TicketType } from "./WorkTickets.jsx";
+import { TicketStatus, TicketType } from "./WorkTickets.jsx";
 import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types, workTreeGroups } from "./workModel.js";
+import WorkTable from "./WorkTable.jsx";
 import "./ProjectHierarchy.css";
 
 const priorityOrder = Object.keys(priorities).reverse();
@@ -82,7 +83,7 @@ function compareDueDates(a, b) {
   return (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.number - b.number;
 }
 
-function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, canEdit, change, busy, filtered, moveRank, rankFiltered }) {
+function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, canEdit, change, busy, filtered, moveRank, rankFiltered, tableScope, selectedId }) {
   const byPriority = new Map();
   for (const item of visible) {
     if (!byPriority.has(item.priority)) byPriority.set(item.priority, []);
@@ -90,7 +91,35 @@ function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, can
   }
   const ready = visible.filter(isReadyToStart).length;
   const blocked = visible.filter(item => !item.archivedAt && isBlocked(item)).length;
-  return <section className="wm-structure wm-queue" aria-label="Priority backlog">
+  const groups = priorityOrder.filter(priority => byPriority.has(priority)).map(priority => ({
+    title: priorities[priority] + " priority", priority,
+    rows: byPriority.get(priority).sort((a, b) => (a.backlogRank ?? Infinity) - (b.backlogRank ?? Infinity) || compareDueDates(a, b)),
+  }));
+  const extras = [
+    { id: "scope", label: "Scope", width: 142, render: item => <BacklogScope {...{ item, items, edit }} /> },
+    ...(!publicPreview ? [
+      { id: "due", label: "Due date", width: 104, hidden: !visible.some(item => item.dueDate), render: item => item.dueDate ? <DueDate date={item.dueDate} /> : "—" },
+    ] : []),
+    ...(!publicPreview && (visible.some(item => canEdit?.(item)) || (moveRank && !rankFiltered)) ? [{
+      id: "actions", label: "Actions", width: 185, required: true,
+      render: (item, index, entries) => <div className="wm-queue-priority">
+        {canEdit?.(item) && <Select options={priorities} aria-label={`Priority for ${item.title}`} value={item.priority}
+          disabled={busy} onChange={event => change(item, { priority: event.target.value })} />}
+        {moveRank && !rankFiltered && entries.length > 1 && <div className="wm-queue-rank">
+          {[["up", <ArrowUp size={16} aria-hidden="true" />, index === 0],
+            ["down", <ArrowDown size={16} aria-hidden="true" />, index === entries.length - 1]].map(([direction, icon, edge]) =>
+            <button type="button" key={direction} aria-disabled={edge || busy}
+              aria-label={`Move ${itemLabel(item)} ${direction} in ${priorities[item.priority]} priority`}
+              onClick={() => { if (!edge && !busy) void moveRank(item, direction); }}>
+              {icon}
+            </button>)}
+        </div>}
+      </div>,
+    }] : []),
+  ];
+  return <div className="wm-structure wm-queue"><WorkTable title="Priority backlog" scope={tableScope || "public-backlog"}
+    {...{ groups, items, people, edit, extras, selectedId, publicPreview }} backlog
+    empty={<p className="wm-empty">{filtered ? "No outstanding work matches these filters." : "No outstanding work."}</p>}>
     <header className="wm-structure-head">
       <h2>Outstanding work <span>{visible.length}</span></h2>
       {!publicPreview && visible.length > 0 && <div className="wm-queue-counts">
@@ -99,45 +128,7 @@ function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, can
       </div>}
     </header>
     {moveRank && rankFiltered && <p className="wm-empty" role="status">Clear filters other than priority to change backlog order.</p>}
-    {visible.length === 0 && <p className="wm-empty">{filtered ? "No outstanding work matches these filters." : "No outstanding work."}</p>}
-    {priorityOrder.map(priority => {
-      const entries = byPriority.get(priority);
-      if (!entries?.length) return null;
-      return <section key={priority} className="wm-queue-group" aria-label={priorities[priority] + " priority"}>
-        <h3 data-priority={priority}>{priorities[priority]} priority <span>{entries.length}</span></h3>
-        <ul className="wm-structure-list" role="list">
-          {entries.sort((a, b) => (a.backlogRank ?? Infinity) - (b.backlogRank ?? Infinity) || compareDueDates(a, b))
-            .map((item, index) => <li className="wm-queue-row" key={item.id}>
-            <TicketIdentity {...{ item, edit }}>
-              {!publicPreview && <span>{disciplines[item.discipline] || disciplines.engineering}</span>}
-            </TicketIdentity>
-            <div className="wm-queue-state">
-              <TicketStatus item={item} />
-              {!publicPreview && <DependencyState {...{ item, items, edit }} showsStatus />}
-            </div>
-            <BacklogScope {...{ item, items, edit }} />
-            {!publicPreview && <div className="wm-queue-owner">
-              <span>{people[item.assigneeId] || "Unassigned"}</span>
-              {item.dueDate && <span className="wm-structure-muted">Due <DueDate date={item.dueDate} /></span>}
-            </div>}
-            {!publicPreview && <div className="wm-queue-priority">
-              {canEdit?.(item) ? <Select options={priorities} aria-label={`Priority for ${item.title}`} value={item.priority}
-                disabled={busy} onChange={event => change(item, { priority: event.target.value })} /> : <TicketPriority item={item} />}
-              {moveRank && !rankFiltered && entries.length > 1 && <div className="wm-queue-rank">
-                {[["up", <ArrowUp size={16} aria-hidden="true" />, index === 0],
-                  ["down", <ArrowDown size={16} aria-hidden="true" />, index === entries.length - 1]].map(([direction, icon, edge]) =>
-                  <button type="button" key={direction} aria-disabled={edge || busy}
-                    aria-label={`Move ${itemLabel(item)} ${direction} in ${priorities[priority]} priority`}
-                    onClick={() => { if (!edge && !busy) void moveRank(item, direction); }}>
-                    {icon}
-                  </button>)}
-              </div>}
-            </div>}
-          </li>)}
-        </ul>
-      </section>;
-    })}
-  </section>;
+  </WorkTable></div>;
 }
 
 function hierarchyGroups(visible, all, items) {

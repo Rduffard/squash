@@ -6,7 +6,7 @@ import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import { PortfolioExplorer } from "./ProjectExplorer.jsx";
 import ProjectDialog from "./ProjectDialog.jsx";
 import { isScheduleView, labels, preferredFormat, ticketPath, ticketWorkspace, workspaceView } from "./workspaceViews.js";
-import { TicketList } from "./WorkTickets.jsx";
+import WorkTable from "./WorkTable.jsx";
 import Kanban from "./Kanban.jsx";
 import ProjectOverview from "./ProjectOverview.jsx";
 import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
@@ -33,6 +33,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const [error, setError] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const filtersId = useId();
+  const [tagsByView, setTagsByView] = useState({});
   const [embeddedFilters, setEmbeddedFilters] = useState(readWorkQuery);
   const filters = onFilterChange ? readWorkQuery(filterSearch) : embeddedFilters;
   const { search, priority, assignee, readiness, itemType, discipline, showArchived } = filters;
@@ -150,7 +151,9 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const schedule = isScheduleView(view);
   const planning = backlog || view === "tree";
   const shownType = backlog && planningTypes.has(itemType) ? "" : itemType;
-  const shownDiscipline = planning ? discipline : "";
+  const shownDiscipline = planning || work ? discipline : "";
+  const tag = tagsByView[view] || "";
+  const tags = Object.fromEntries([...new Set(model.items.flatMap(item => item.labels || []))].sort().map(label => [label, label]));
   const visible = model.items.filter(item =>
     (!backlog || isBacklogItem(item)) &&
     (!work ||
@@ -161,6 +164,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     (!priority || item.priority === priority) &&
     (!assignee || (item.assigneeId || "unassigned") === assignee) &&
     (!readiness || (readiness === "ready" ? isReadyToStart(item) : isBlocked(item) || hasUnmetPrerequisites(item))) &&
+    (!tag || item.labels?.includes(tag)) &&
     (!shownDiscipline || (item.discipline || "engineering") === shownDiscipline) &&
     (!shownType || item.type === shownType) &&
     (!work || shownType || !planningTypes.has(item.type)));
@@ -225,9 +229,11 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     : <p className="wm-empty" role="status">Project settings are unavailable for your role.</p>;
 
   const overview = view === "overview";
-  const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, showArchived].filter(Boolean).length;
+  const filterCount = [priority, assignee, readiness, shownType, shownDiscipline, tag, showArchived].filter(Boolean).length;
   const filtered = Boolean(searchText || filterCount);
   const { group, label } = labels[view];
+  const tableScope = "work-table:" + (model.actorId || "local") + ":" + projectId + ":" + view;
+  const selectedId = selection?.id || lastSelectedId;
   return <>
     <header className="wm-page-head">
       <div>
@@ -274,10 +280,12 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
           aria-label="Filter by readiness" value={readiness} onChange={event => changeFilter("readiness", event.target.value)} />
         <Select placeholder={work ? "Delivery work" : "All types"} options={backlog ? actionableTypes : types} aria-label="Filter by type"
           value={shownType} onChange={event => changeFilter("itemType", event.target.value)} />
-        {planning && <Select placeholder="All disciplines" options={disciplines} aria-label="Filter by discipline"
+        {(planning || work) && <Select placeholder="All disciplines" options={disciplines} aria-label="Filter by discipline"
           value={shownDiscipline} onChange={event => changeFilter("discipline", event.target.value)} />}
+        <Select placeholder="All tags" options={tags} aria-label="Filter by tag"
+          value={tag} onChange={event => setTagsByView({ ...tagsByView, [view]: event.target.value })} />
         <label className="wm-check wm-show-archived"><input type="checkbox" checked={showArchived} onChange={event => changeFilter("showArchived", event.target.checked)} />Archived</label>
-        {filtered && <button className="wm-clear" type="button" onClick={() => applyFilters(readWorkQuery())}>Clear filters</button>}
+        {filtered && <button className="wm-clear" type="button" onClick={() => { setTagsByView({ ...tagsByView, [view]: "" }); applyFilters(readWorkQuery()); }}>Clear filters</button>}
         {model.actorId && <SavedWorkQueries key={`${model.actorId}:${projectId}:${view}`}
           api={api} endpoint={`/squash/projects/${projectId}/saved-queries`} view={view}
           storageKey={`squash:work-queries:${model.actorId}:${projectId}:${view}`} filters={filters} onApply={applyFilters} />}
@@ -297,12 +305,15 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
       <Kanban key={view} {...{ visible, items, people, change, create, qa, filtered, busy }} edit={open}
         selectedId={selection?.id || lastSelectedId} canAssign={model.role === "owner"}
         canEdit={item => !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} allowDrop={!busy && canCreate} /> :
-      work ? <TicketList {...{ visible, items, people, filtered }} edit={open}
-        selectedId={selection?.id || lastSelectedId} title="Tickets" /> : defects ?
-      <DefectWorkspace key={view} {...{ model, people, items, qa }} edit={open} selectedId={selection?.id || lastSelectedId} /> :
-      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered }} all={model.items} edit={open}
+      work ? <WorkTable key={tableScope} {...{ visible, items, people, selectedId }} edit={open} scope={tableScope} title="Tickets"
+        empty={<div className="wm-empty wm-list-empty">
+          <strong>{filtered ? "No tickets match your filters" : "No tickets in this view"}</strong>
+          <p>{filtered ? "Clear a filter or try a different search." : "Tickets will appear here when they enter this workspace."}</p>
+        </div>} /> : defects ?
+      <DefectWorkspace key={view} {...{ model, people, items, qa, tableScope, selectedId }} edit={open} /> :
+      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered, tableScope, selectedId }} all={model.items} edit={open}
         moveRank={model.canRankBacklog && !snapshot && !project.archivedAt && !showArchived ? moveRank : undefined}
-        rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType)}
+        rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType || tag)}
         canCreatePlanning={canPlanRoadmap(model)}
         canEditScope={canPlanRoadmap(model) && !snapshot && !project.archivedAt}
         canEdit={item => !snapshot && !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} />}

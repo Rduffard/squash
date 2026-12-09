@@ -364,3 +364,32 @@
   .wm-filter-options[data-open=true] { display: flex; gap: 6px; flex: 1 1 100%; flex-wrap: wrap; align-items: center; }
   .wm-filter-options select { flex: 1 1 42%; }
 }
+
+.wm-work-table { min-width: 0; }
+.wm-table-tools { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 16px; margin-bottom: 8px; }
+.wm-table-tools summary { cursor: pointer; padding: 6px 0; font-size: .8rem; }
+.wm-table-tools > span { align-self: center; font-size: .8rem; }
+.wm-table-fields { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--wm-line); border-radius: 8px; }
+.wm-table-fields > div { display: grid; grid-template-columns: minmax(92px, 1fr) minmax(100px, 1fr); align-items: center; gap: 8px; }
+.wm-table-fields input[type="range"] { width: 100%; min-width: 0; accent-color: var(--wm-accent); }
+.wm-table-fields input[type="checkbox"], .wm-shared-table input[type="checkbox"] { accent-color: var(--wm-accent); }
+.wm .wm-shared-table { table-layout: fixed; }
+.wm .wm-shared-table :is(th, td, button, .wm-ticket-status) { white-space: normal; overflow-wrap: anywhere; }
+.wm .wm-shared-table :is(th, td) { padding: 5px 8px; vertical-align: middle; }
+.wm .wm-shared-table .wm-item-title { line-height: 1.35; }
+.wm .wm-shared-table td select { width: 100%; min-width: 0; }
+.wm-shared-table .wm-queue-priority { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.wm .wm-shared-table .wm-queue-priority select { flex: 1 1 72px; width: auto; }
+.wm-shared-table .wm-queue-rank { flex: none; margin-top: 0; }
+.wm-queue .wm-table-tools { padding-inline: 14px; }
+.wm .wm-shared-table tr[data-selected="true"] { background: color-mix(in srgb, var(--wm-accent) 9%, var(--wm-panel)); }
+.wm-table-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.wm-table-dependencies { width: min(450px, calc(100% - 24px)); padding: 16px; border: 1px solid var(--wm-line); border-radius: 8px; background: var(--wm-panel); color: var(--wm-ink); overflow-wrap: anywhere; }
+.wm-table-dependencies::backdrop { background: rgb(0 0 0 / 60%); }
+.wm-table-dependencies h2 { font-size: 1.05rem; }
+.wm-table-dependencies ul { padding-inline-start: 20px; }
+.wm-table-dependencies li { margin-block: 7px; }
+@media (max-width: 600px) {
+  .wm .wm-shared-table .wm-item-title { min-height: 44px; }
+  .wm .wm-shared-table input[type="checkbox"] { width: 20px; height: 20px; }
+}

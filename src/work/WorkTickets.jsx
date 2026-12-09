@@ -28,7 +28,7 @@ function AssignedTo({ name, compact = false }) {
 
 export function TicketStatus({ item }) {
   const status = item.complete && planningTypes.has(item.type) ? "done" : item.status;
-  const label = (item.type === "bug" ? bugStatuses : statuses)[status];
+  const label = (item.type === "bug" ? bugStatuses : statuses)[status] || bugStatuses[status];
   return <span className="wm-ticket-status" data-status={status}><i aria-hidden="true" />{label}</span>;
 }
 
