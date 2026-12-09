@@ -198,7 +198,8 @@ function TargetDetail({ item, detail, items, edit, today }) {
         <GitBranch size={14} aria-hidden="true" /><TicketLink item={items.get(item.parentId)} edit={edit} />
       </div>}
       {(blocked || hasUnmetPrerequisites(item)) && <BlockerLinks {...{ item, items, edit }} />}
-      <TextAction onClick={() => edit(item)}>Open {types[item.type].toLowerCase()} ticket</TextAction>
+      {item.type === "release" ? <TextAction onClick={() => edit(item, "release")}>Release details</TextAction>
+        : <TextAction onClick={() => edit(item)}>Open {types[item.type].toLowerCase()} ticket</TextAction>}
     </div>
     <div className="sq-journey-scope">
       <h3>Outstanding work <span>{detail.outstanding.length}</span></h3>

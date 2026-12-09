@@ -198,4 +198,84 @@ test("Work Tree planning on the disposable ASP.NET and PostgreSQL fixture", {
   assert.ok(await mobileOwner.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await mobileOwner.goto(home + "/settings");
   await mobileOwner.getByRole("navigation", { name: "Project settings" }).waitFor();
+
+  const qualification = await create("Release qualification", {
+    type: "release", releaseVersion: "1.0.0+" + prefix.trim(), releaseMode: "completion",
+  });
+  const legacy = await create("Historical release without native delivery", { type: "release" });
+  await create("Historically accepted scope", { parentId: legacy.id, status: "done" });
+  await patch(legacy, { status: "done" });
+  const blocked = await create("Blocked work", { parentId: qualification.id, status: "blocked" });
+  let engineering = await create("Engineering handoff", { parentId: qualification.id, assigneeId: subject(2), status: "ready" });
+  const waiting = await create("Dependent work", { parentId: qualification.id, status: "ready", prerequisiteIds: [blocked.id] });
+  let testing = await create("Independent QA companion", { parentId: qualification.id, discipline: "qa", assigneeId: subject(3) });
+  engineering = await patch(engineering, { status: "in_progress" }, 2);
+  engineering = await patch(engineering, { status: "review" }, 2);
+  await patch(engineering, { status: "done" }, 3, 403);
+  assert.equal(engineering.status, "review");
+
+  async function openRelease(page, item) {
+    await page.goto(home + "/tree");
+    await page.getByRole("button", { name: "Release details for #" + item.number + " " + item.title }).click();
+    const releaseDialog = page.getByRole("dialog");
+    await releaseDialog.getByRole("heading", { name: "Verified readiness" }).waitFor();
+    return releaseDialog;
+  }
+
+  await planner.goto(home);
+  await planner.getByRole("link", { name: "Engineering work list", exact: true }).click();
+  await planner.getByText(engineering.title, { exact: true }).first().waitFor();
+  dialog = await openRelease(planner, qualification);
+  for (const name of ["Blocked tickets (1)", "Waiting on prerequisites (1)", "Awaiting independent QA (1)"]) {
+    await dialog.getByRole("heading", { name, exact: true }).waitFor();
+  }
+
+  testing = await patch(testing, { status: "ready" }, 3);
+  testing = await patch(testing, { status: "in_progress" }, 3);
+  const verificationPath = work + "/" + testing.id + "/verification";
+  const verification = { version: testing.version, operationId: randomUUID(),
+    testedRevision: "candidate-138", evidence: "Independent fixture checks passed", outcome: "pass" };
+  await request(verificationPath, { actor: 2, method: "POST", body: verification, status: 403 });
+  const verified = await request(verificationPath, { actor: 3, method: "POST", body: verification });
+  const receipt = await request(verificationPath, { actor: 3, method: "POST", body: verification });
+  assert.equal(receipt.version, verified.version);
+  await request(verificationPath, { actor: 3, method: "POST",
+    body: { ...verification, operationId: randomUUID() }, status: 409 });
+  await patch(verified, { status: "done" }, 3);
+  await patch(engineering, { status: "done" }, 2);
+  await patch(blocked, { status: "done" });
+  await patch(waiting, { status: "done" });
+
+  const deliveryPath = work + "/" + qualification.id + "/release-delivery";
+  const delivery = { revision: (await request(work)).revision, evidence: "Fixture rollout record" };
+  for (const actor of [2, 3, 4]) {
+    await request(deliveryPath, { actor, method: "POST", body: delivery, status: 403 });
+  }
+  dialog = await openRelease(viewer, qualification);
+  await dialog.getByText("Ready to deliver", { exact: true }).waitFor();
+  await dialog.getByText("Delivery not recorded", { exact: true }).waitFor();
+  assert.equal(await dialog.getByRole("button", { name: "Record delivery" }).count(), 0);
+  await dialog.getByText("Verification history", { exact: true }).click();
+  await dialog.getByText(verification.evidence, { exact: true }).waitFor();
+  await dialog.getByText("Passed · " + verification.testedRevision, { exact: true }).waitFor();
+  assert.ok(await viewer.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await mobileOwner.goto(home);
+  await mobileOwner.getByRole("group", { name: "Delivery targets" }).getByRole("button", { name: new RegExp(qualification.title) }).click();
+  await mobileOwner.getByRole("region", { name: qualification.title, exact: true }).getByRole("button", { name: "Release details" }).click();
+  dialog = mobileOwner.getByRole("dialog");
+  await dialog.getByLabel("Delivery evidence").fill("Fixture rollout record");
+  await dialog.getByRole("button", { name: "Record delivery" }).click();
+  await dialog.getByRole("button", { name: "Record delivery" }).waitFor({ state: "hidden" });
+  await dialog.getByText("Fixture rollout record", { exact: true }).waitFor();
+  await dialog.getByText("Scope recorded at delivery", { exact: true }).click();
+  await dialog.getByText("#" + engineering.number + " " + engineering.title, { exact: true }).waitFor();
+
+  dialog = await openRelease(mobileOwner, historical);
+  await dialog.getByText("Verified fixture scope", { exact: true }).waitFor();
+  assert.equal(await dialog.locator("time[datetime]").getAttribute("datetime"), priorDetail.releaseDelivery.at);
+  dialog = await openRelease(mobileOwner, legacy);
+  await dialog.getByText("Scope verified", { exact: true }).waitFor();
+  await dialog.getByText("Delivery not recorded", { exact: true }).waitFor();
+  assert.equal(await dialog.locator("time[datetime]").count(), 0);
 });

@@ -89,12 +89,12 @@ function WorkHistory({ detail, people, items }) {
         {entry.reason && <p>{entry.reason}</p>}
         {entry.type === "release_delivered" && <>
           <p>{entry.evidence}</p>
-          <details><summary>Scope recorded at delivery</summary><ul>{entry.scope.map(item =>
+          <details><summary>Scope recorded at delivery</summary><ul>{(entry.scope || []).map(item =>
             <li key={item.id}>#{item.number} {item.title}{item.criteria?.length > 0 &&
               <ul>{item.criteria.map((criterion, index) => <li key={index}>{criterion.text}</li>)}</ul>}</li>)}</ul></details>
         </>}
         {entry.type === "verification_recorded" && <>
-          <p>{entry.outcome === "pass" ? "Passed" : "Failed"} ? {entry.testedRevision}</p>
+          <p>{entry.outcome === "pass" ? "Passed" : "Failed"} · {entry.testedRevision}</p>
           <p>{entry.evidence}</p>
           {entry.automatedEvidence && <p>Automated test evidence ? {entry.automatedEvidence}</p>}
           <ul>{entry.criteria?.map((criterion, index) => <li key={index}>
@@ -105,6 +105,114 @@ function WorkHistory({ detail, people, items }) {
           <li key={key}>{fields[key] || key} · {display(change.from)} → {display(change.to)}</li>)}</ul>}
       </li>)}
   </ol>;
+}
+
+function ReleaseQAEvidence({ api, path, people, items }) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api(path, { signal: controller.signal }).then(detail => {
+      if (!controller.signal.aborted) setResult({ detail });
+    }, failure => {
+      if (!controller.signal.aborted) setResult({ error: failure.message });
+    });
+    return () => controller.abort();
+  }, [api, path]);
+  if (!result) return <p role="status">Loading QA evidence…</p>;
+  if (result.error) return <p role="alert">{result.error}</p>;
+  const activity = result.detail.activity.filter(entry =>
+    ["verification_recorded", "verification_invalidated", "implementation_recorded"].includes(entry.type));
+  return activity.length ? <WorkHistory detail={{ ...result.detail, activity }} people={people} items={items} />
+    : <p>No verification recorded.</p>;
+}
+
+function ReleaseEvidenceTicket({ item, root, api, people, items, relatedLink }) {
+  const [opened, setOpened] = useState(false);
+  return <li>
+    {relatedLink(item)}
+    <details onToggle={event => setOpened(event.currentTarget.open)}>
+      <summary>Verification history</summary>
+      {opened && <ReleaseQAEvidence key={item.version} api={api} path={root + "/" + item.id} people={people} items={items} />}
+    </details>
+  </li>;
+}
+
+function ReleaseDetails({ release, detail, detailError, items, people, relatedLink, api, root, deliveryForm }) {
+  const children = new Map();
+  for (const item of items) {
+    if (item.archivedAt || item.removedAt) continue;
+    if (!children.has(item.parentId)) children.set(item.parentId, []);
+    children.get(item.parentId).push(item);
+  }
+  const scope = [release];
+  const seen = new Set([release.id]);
+  for (const parent of scope) {
+    for (const child of children.get(parent.id) || []) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      scope.push(child);
+    }
+  }
+  const criteria = scope.filter(item => item === release || item.type === "milestone")
+    .flatMap(item => (item.criteria || []).filter(criterion => !criterion.done).map(criterion => ({ item, criterion })));
+  const work = scope.filter(item => !planningTypes.has(item.type));
+  const blocked = scope.filter(isBlocked);
+  const waiting = scope.filter(item => !isBlocked(item) && item.waitingOn?.length);
+  const revalidation = scope.filter(item => item.revalidationIds?.length);
+  const handoffs = work.filter(item => !item.complete && !isBlocked(item) && !hasUnmetPrerequisites(item) &&
+    item.discipline !== "qa" &&
+    (item.status === "review" || item.status === "in_qa"));
+  const outstanding = work.filter(item => !item.complete && !item.automaticCompletion &&
+    !isBlocked(item) && !hasUnmetPrerequisites(item) && !handoffs.includes(item));
+  const ready = release.releaseVersion ? release.releaseReady : release.complete && !criteria.length;
+  const deliveryEvents = detail?.activity.filter(entry => entry.type === "release_delivered") || [];
+  const evidence = work.filter(item => item.discipline === "qa" || item.type === "bug");
+
+  function gateList(title, entries) {
+    return entries.length > 0 && <div><h4>{title} ({entries.length})</h4><ul>
+      {entries.map(item => <li key={item.id}>{item === release ? itemLabel(item) : relatedLink(item)}</li>)}
+    </ul></div>;
+  }
+
+  return <>
+    <section className="wm-ticket-copy">
+      <h3>Verified readiness</h3>
+      <p>{release.progress?.done ?? 0} of {release.progress?.total ?? 0} work units verified</p>
+      <p>{ready ? (release.releaseVersion ? "Ready to deliver" : "Scope verified") : "Readiness pending"}</p>
+      <h3>Open gates</h3>
+      {!release.progress?.total && <p>No tracked work in release scope.</p>}
+      {ready && ![blocked, waiting, revalidation, handoffs, outstanding, criteria].some(entries => entries.length) &&
+        <p>No open gates.</p>}
+      {gateList("Blocked tickets", blocked)}
+      {gateList("Waiting on prerequisites", waiting)}
+      {gateList("Revalidation required", revalidation)}
+      {gateList("Awaiting independent QA", handoffs)}
+      {gateList("Outstanding work", outstanding)}
+      {criteria.length > 0 && <div><h4>Required criteria ({criteria.length})</h4><ul>
+        {criteria.map(({ item, criterion }, index) => <li key={index}>
+          {item === release ? "Release" : relatedLink(item)} · {criterion.text}
+        </li>)}
+      </ul></div>}
+    </section>
+    <section className="wm-ticket-copy">
+      <h3>QA evidence</h3>
+      {evidence.length ? <ul>{evidence.map(item => <ReleaseEvidenceTicket key={item.id}
+        {...{ item, root, api, people, items, relatedLink }} />)}</ul> : <p>No QA tickets or defects in release scope.</p>}
+    </section>
+    <section className="wm-ticket-copy">
+      <h3>Release delivery</h3>
+      {release.releaseVersion ? <p>{release.releaseVersion}{release.releaseCodename && ` · ${release.releaseCodename}`} · {
+        release.releaseMode === "scheduled" ? "Scheduled" : "On scope completion"}</p>
+        : <p>This release has no versioned delivery plan.</p>}
+      {!release.releaseDelivery && !deliveryEvents.length && <p>Delivery not recorded</p>}
+      {deliveryEvents.length > 0 && <WorkHistory detail={{ ...detail, activity: deliveryEvents }} {...{ people, items }} />}
+      {release.releaseDelivery && !deliveryEvents.length && <p>Delivered {release.releaseDelivery.version} · {
+        people[release.releaseDelivery.actorId] || release.releaseDelivery.actorId} · <time dateTime={release.releaseDelivery.at}>{
+        formatDate(release.releaseDelivery.at)}</time></p>}
+      {!detail && !detailError && <p role="status">Loading delivery history…</p>}
+      {deliveryForm}
+    </section>
+  </>;
 }
 
 export default function WorkEditor({ selection, model, api, root, ticketHref, recovered, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onOpenRelated, onClose, onDismiss = onClose, onChanged }) {
@@ -486,14 +594,10 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
         {!canEditDependencies && <p>Your current access does not allow prerequisite changes.</p>}
       </section>}
       {validatingRecovered && <p className="wm-ticket-state" role="status">Draft recovered. Review your changes before submitting.</p>}
-      {(section === "release" || section === "details") && displayed.type === "release" && displayed.releaseVersion && <section className="wm-ticket-copy">
-        <h3>Release delivery</h3>
-        <p>{displayed.releaseVersion}{displayed.releaseCodename ? ` · ${displayed.releaseCodename}` : ""} · {
-          displayed.releaseMode === "scheduled" ? "Scheduled" : "On scope completion"}</p>
-        <p>{displayed.releaseReady ? "Ready to deliver" : "Scope or milestone criteria outstanding"}</p>
-        <p>{displayed.releaseDelivery ? <>Delivered <time dateTime={displayed.releaseDelivery.at}>
-          {formatDate(displayed.releaseDelivery.at)}</time></> : "Delivery not recorded"}</p>
-        {model.role === "owner" && !readOnly && !dirty && displayed.releaseReady && !displayed.releaseDelivery && <form className="wm-form wm-form--single"
+      {section === "release" && displayed.type === "release" && <ReleaseDetails
+        release={displayed} items={model.items} {...{ detail, detailError, people, relatedLink, api, root }}
+        deliveryForm={model.role === "owner" && !readOnly && !dirty && detail?.version === displayed.version &&
+          displayed.releaseVersion && displayed.releaseReady && !displayed.releaseDelivery && <form className="wm-form wm-form--single"
           onSubmit={event => {
             event.preventDefault();
             void run(async () => {
@@ -501,18 +605,14 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
                 await request(root + "/" + id + "/release-delivery", {
                   method: "POST", body: { revision: model.revision, evidence: deliveryEvidence.trim() },
                 });
-                onClose();
+                setDeliveryEvidence("");
               } finally { onChanged(); }
             });
           }}>
           <label>Delivery evidence<textarea rows={2} required maxLength={2000} value={deliveryEvidence}
             onChange={event => setDeliveryEvidence(event.target.value)} /></label>
           <button type="submit" disabled={busy || !deliveryEvidence.trim()}>Record delivery</button>
-        </form>}
-      </section>}
-      {section === "release" && !displayed.releaseVersion && <p className="wm-ticket-state">
-        This release has no versioned delivery plan.
-      </p>}
+        </form>} />}
       {pending && <div className="wm-form wm-form--single">
         <p>{busy ? "Submitting" : "Creation has not been confirmed"} · {pending.payload.title}</p>
         {!busy && <>

@@ -1572,7 +1572,8 @@ try {
         await detail.waitFor();
         if (dueDate) assert.equal(await detail.locator("time").first().getAttribute("datetime"), dueDate);
         else await detail.getByText("No due date", { exact: true }).waitFor();
-        await activate(detail.getByRole("button", { name: `Open ${item.type} ticket`, exact: true }));
+        const action = item.type === "release" ? "Release details" : "Open milestone ticket";
+        await activate(detail.getByRole("button", { name: action, exact: true }));
         const drawer = browserPage.getByRole("dialog");
         await drawer.getByRole("heading", { name: `Work item #${item.number}`, exact: true }).waitFor();
         await activate(drawer.getByRole("button", { name: "Close dialog", exact: true }));
