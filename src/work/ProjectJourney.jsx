@@ -1,13 +1,13 @@
-import React, { useEffect, useId, useRef } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Castle, Check, ChevronLeft, ChevronRight, Circle, Compass, Flag, Landmark, Mountain, MountainSnow, OctagonAlert } from "lucide-react";
+import MountainTrail from "./MountainTrail.jsx";
 import { hasOpenMilestoneCriteria, isBlocked, targetComplete } from "./workModel.js";
 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
-const sceneHeight = 390;
+const sceneHeight = 414;
 const stopSpacing = 184;
 const mapGutter = 104;
-const trailHeights = [250, 232, 246, 229, 244, 238, 252, 232];
 const releaseLandmarks = [Castle, MountainSnow, Landmark];
 const legend = [
   { state: "done", label: "Complete" },
@@ -25,39 +25,6 @@ function targetState(item, details, current) {
   if (targetComplete(item)) return "done";
   if (isBlocked(item) || details.blocked.length) return "blocked";
   return current ? "current" : "planned";
-}
-
-function trailPath(from, to) {
-  const distance = to.x - from.x;
-  const direction = Math.sign(to.y - from.y) || 1;
-  const bend = distance > mapGutter ? 14 : 3;
-  return `M${from.x} ${from.y} C${from.x + distance * .32} ${from.y - bend * direction},${to.x - distance * .30} ${to.y + bend * direction},${to.x} ${to.y}`;
-}
-
-function MountainTrail({ points, width }) {
-  const panelCount = Math.ceil(width / 1750);
-  const sections = points.map((point, index) => {
-    const from = points[index - 1] || { x: 0, y: point.y + 21 };
-    return { ...point, path: trailPath(from, point) };
-  });
-
-
-  return <>
-    <div className="sq-journey-panorama" style={{ "--sq-panels": panelCount }} aria-hidden="true">
-      {Array.from({ length: panelCount }, (_, index) => <span key={index} />)}
-    </div>
-    <div className="sq-journey-atmosphere" aria-hidden="true" />
-    {points.length > 0 && <svg className="sq-journey-scene" viewBox={`0 0 ${width} ${sceneHeight}`} preserveAspectRatio="none" aria-hidden="true">
-      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-        {sections.map(({ item, path, state, ratio }) => <g key={item.id}>
-          <path d={path} className="sq-journey-path-bed" vectorEffect="non-scaling-stroke" />
-          <path d={path} className={state === "current" ? "sq-journey-path-active" : "sq-journey-path-future"} vectorEffect="non-scaling-stroke" />
-          {(state === "done" || ratio > 0) && <path d={path} pathLength="1" className="sq-journey-path-complete"
-            strokeDasharray={state === "done" ? undefined : `${ratio} 1`} vectorEffect="non-scaling-stroke" />}
-        </g>)}
-      </g>
-    </svg>}
-  </>;
 }
 
 function useVisibleMotion(ref) {
@@ -119,21 +86,35 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
   const instructions = useId();
   const region = useRef(null);
   const scroll = useRef(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
   useVisibleMotion(region);
 
   const selectionIndex = targets.findIndex(item => item.id === selected?.id);
-  const width = Math.max(2 * mapGutter, 2 * mapGutter + (targets.length - 1) * stopSpacing);
+  const width = Math.max(viewportWidth, 2 * mapGutter + Math.max(0, targets.length - 1) * stopSpacing);
+  const intervals = Math.max(1, targets.length - 1);
+  const ascent = Math.min(210, 104 * intervals);
+  const grades = 5;
   const points = targets.map((item, index) => {
     const current = currentIds.has(item.id);
+    const span = index / intervals;
+    // Longer roadmaps alternate traverses with five steeper grades.
+    const elevation = intervals > 8 ? (span + 2 * Math.floor(span * grades) / grades) / 3 : span;
     return {
       item, current,
-      x: mapGutter + index * stopSpacing,
-      y: trailHeights[index % trailHeights.length],
+      x: targets.length === 1 ? width / 2 : mapGutter + span * (width - 2 * mapGutter),
+      y: targets.length === 1 ? 244 : 286 - ascent * elevation,
       state: targetState(item, targetDetails.get(item.id), current),
       ratio: item.progress.total ? item.progress.done / item.progress.total : 0,
     };
   });
   const lastDone = targets.findLast(targetComplete);
+
+  useEffect(() => {
+    const scroller = scroll.current;
+    const observer = new ResizeObserver(() => setViewportWidth(scroller.clientWidth));
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const scroller = scroll.current;
@@ -143,7 +124,7 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
       const viewport = scroller.getBoundingClientRect();
       scroller.scrollLeft += left + width / 2 - viewport.left - viewport.width / 2;
     }
-  }, [selected?.id, targets.length]);
+  }, [selected?.id, targets.length, width]);
 
   function navigate(index, focus) {
     const target = targets[index];
@@ -172,8 +153,8 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
       {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll the landscape or use the arrow keys while focused on a stop. Home and End jump to either end.</span>}
       <div className="sq-journey-scroll" ref={scroll}>
         <div className="sq-journey-chart" role="group" aria-label="Delivery targets"
-          aria-describedby={targets.length > 1 ? instructions : undefined} style={{ "--sq-map-width": `${width}px` }}>
-          <MountainTrail {...{ points, width }} />
+          aria-describedby={targets.length > 1 ? instructions : undefined} style={{ "--sq-map-width": `${width}px`, "--sq-map-height": `${sceneHeight}px` }}>
+          <MountainTrail {...{ points, width }} height={sceneHeight} />
           {points.map((point, index) => <JourneyStop key={point.item.id} {...{ point, width, selected, select, today }}
             latest={lastDone?.id === point.item.id} onNavigate={event => onNavigate(event, index)} />)}
           {!points.length && <div className="sq-journey-blank">

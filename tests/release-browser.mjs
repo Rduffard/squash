@@ -721,8 +721,9 @@ try {
     "Prepare the release", "Finish the delivery milestone", "Prototype signed off", "Rollout to pilot teams", "Launch follow-up",
   ]);
   assert.equal(await deliveryTargets.locator("time").first().getAttribute("datetime"), daysAway(21));
-  assert.deepEqual(await deliveryTargets.locator(".sq-journey-path-complete[stroke-dasharray]").evaluateAll(
-    paths => paths.map(path => path.getAttribute("stroke-dasharray"))), ["0.25 1", "0.25 1", "1 1"]);
+  assert.deepEqual(await deliveryTargets.locator("[data-trail-state]").evaluateAll(
+    sections => sections.map(section => section.dataset.trailState)), ["blocked", "blocked", "done", "planned", "planned"]);
+  assert.equal(await deliveryTargets.locator(".sq-journey-path-glint").count(), 0);
   const achievedStop = deliveryTargets.getByRole("button", { name: /Prototype signed off/ });
   const releaseStop = deliveryTargets.getByRole("button", { name: /Prepare the release/ });
   const blockedStop = deliveryTargets.getByRole("button", { name: /Finish the delivery milestone/ });
@@ -1715,6 +1716,7 @@ try {
   const saddle = await addStop({ title: "Windward saddle", type: "milestone", parentId: highlands.id, status: "in_progress" });
   await addStop({ title: "Survey the first ridgeline", parentId: saddle.id, status: "done" });
   await addStop({ title: "Chart the second ridgeline", parentId: saddle.id, status: "ready" });
+  await addStop({ title: "Independent QA sign-off", parentId: saddle.id, status: "review", discipline: "qa" });
   const late = await addStop({ title: "Old watchpoint", type: "milestone", parentId: highlands.id, dueDate: daysAway(-3) });
   const summit = await addStop({ title: "Summit route", type: "release" });
   const pass = await addStop({ title: "Glacier pass", type: "milestone", parentId: summit.id });
@@ -1744,6 +1746,37 @@ try {
     assert.match(await stops.nth(6).getAttribute("aria-label"), /blockers/i);
     await stops.nth(6).getByText(/Blocked/, { exact: false }).waitFor();
     assert.ok((await stops.nth(3).boundingBox()).height >= 44);
+    assert.match(await stops.nth(3).getAttribute("aria-label"), /no due date, current, 1 of 3 work units verified/i);
+    const trail = chart.locator("[data-trail-state]");
+    assert.deepEqual(await trail.evaluateAll(sections => sections.map(section => section.dataset.trailState)),
+      ["done", "done", "current", "planned", "planned", "blocked", "blocked", "planned"]);
+    assert.ok(await chart.evaluate(element => {
+      const markers = [...element.querySelectorAll(".sq-journey-point")];
+      const paths = [...element.querySelectorAll(".sq-journey-path-bed")];
+      const hasSwitchback = paths.some(path => {
+        const length = path.getTotalLength();
+        const positions = Array.from({ length: 20 }, (_, step) => path.getPointAtLength(length * step / 19).x);
+        return positions.some((x, index) => x < positions[index - 1] - 0.5);
+      });
+      return hasSwitchback && paths.length === markers.length && paths.every((path, index) => {
+        const matrix = path.getScreenCTM();
+        const start = path.getPointAtLength(0).matrixTransform(matrix);
+        const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(matrix);
+        const markerMatches = (point, marker) => {
+          const bounds = marker.getBoundingClientRect();
+          return Math.hypot(point.x - bounds.x - bounds.width / 2, point.y - bounds.y - bounds.height / 2) < 1;
+        };
+        return end.y < start.y && markerMatches(end, markers[index]) && (index === 0 || markerMatches(start, markers[index - 1]));
+      });
+    }), "The trail climbs through switchbacks and the center of each landmark");
+    const movingTrail = chart.locator(".sq-journey-path-glint");
+    assert.equal(await movingTrail.count(), 1);
+    assert.equal(await movingTrail.evaluate(path => path.closest("[data-trail-state]").dataset.trailState), "current");
+    await scroller.scrollIntoViewIfNeeded();
+    await browserPage.waitForFunction(() => document.querySelector(".sq-journey-path-glint")
+      ?.getAnimations().some(animation => animation.playState === "running"));
+    assert.equal(await chart.evaluate(element => element.getAnimations({ subtree: true })
+      .filter(animation => animation.playState === "running").length), 1);
 
     const activate = control => device === "mobile" ? control.tap() : control.click();
     await activate(stops.nth(4));
@@ -1787,7 +1820,12 @@ try {
     assert.equal(await stops.nth(device === "desktop" ? 1 : expectedStops.length - 2).getAttribute("aria-pressed"), "true");
 
     await browserPage.emulateMedia({ reducedMotion: "reduce" });
-    assert.ok(await chart.evaluate(element => element.getAnimations({ subtree: true }).every(animation => !animation.pending && animation.playState !== "running")));
+    await browserPage.waitForFunction(() => {
+      const glint = document.querySelector(".sq-journey-path-glint");
+      const chart = glint.closest(".sq-journey-chart");
+      return getComputedStyle(glint).display === "none" && chart.getAnimations({ subtree: true })
+        .every(animation => !animation.pending && animation.playState !== "running");
+    });
     await activate(stops.last());
     const destination = landscape.getByRole("region", { name: last.title, exact: true });
     await activate(destination.getByRole("button", { name: "Open milestone ticket", exact: true }));

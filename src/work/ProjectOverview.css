@@ -144,45 +144,11 @@
   position: relative;
   isolation: isolate;
   width: max(100%, var(--sq-map-width));
-  height: 390px;
+  height: var(--sq-map-height);
   background: #1d3639;
 }
 
-.sq-journey-panorama {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: repeat(var(--sq-panels), minmax(0, 1fr));
-  pointer-events: none;
-}
-
-.sq-journey-panorama > span {
-  background: url("../assets/project-journey-landscape.webp") left center / 100% 100% no-repeat;
-}
-
-.sq-journey-panorama > span:only-child { background-size: max(100%, 945px) 100%; }
-.sq-journey-panorama > span:nth-child(even) { transform: scaleX(-1); }
-
-.sq-journey-panorama::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, #152429 0%, #15242900 17%, #11262b00 46%, #12282cb0 79%, #112328 100%);
-}
-
 .sq-journey-chart:has(.sq-journey-blank) { height: clamp(198px, 25vw, 258px); }
-
-.sq-journey-atmosphere {
-  position: absolute;
-  inset: 5% 0 30%;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at 29% 33%, #ffd38630, transparent 36%),
-    radial-gradient(ellipse at 62% 65%, #b7f5db1a, transparent 45%);
-  animation: sq-journey-light 14s ease-in-out infinite alternate paused;
-}
-
-.sq-journey[data-animating=true] .sq-journey-atmosphere { animation-play-state: running; }
 
 .sq-journey-scene {
   position: absolute;
@@ -193,10 +159,21 @@
   pointer-events: none;
 }
 
-.sq-journey-path-bed { stroke: #122327; stroke-width: 10; stroke-opacity: .83; }
-.sq-journey-path-complete { stroke: var(--sq-trail-complete); stroke-width: 3; }
-.sq-journey-path-future { stroke: var(--sq-trail-upcoming); stroke-width: 2; stroke-dasharray: 3 6; }
-.sq-journey-path-active { stroke: var(--sq-trail-current); stroke-width: 3; }
+.sq-journey-path-bed { stroke: #122b30; stroke-width: 11; }
+.sq-journey-path-done { stroke: var(--sq-trail-complete); stroke-width: 4; }
+.sq-journey-path-planned { stroke: #8ba0a6; stroke-width: 3; stroke-dasharray: 3 6; }
+.sq-journey-path-blocked { stroke: var(--sq-trail-blocked); stroke-width: 3; stroke-dasharray: 2 6; }
+.sq-journey-path-current { stroke: #d3a650; stroke-width: 4; }
+
+.sq-journey-path-glint {
+  stroke: #fff0ad;
+  stroke-width: 4;
+  stroke-dasharray: .18 1.18;
+  stroke-dashoffset: .23;
+  animation: sq-journey-climb 2.6s linear infinite paused;
+}
+
+.sq-journey[data-animating=true] .sq-journey-path-glint { animation-play-state: running; }
 
 .wm .sq-journey-stop {
   --sq-landmark: var(--sq-trail-upcoming);
@@ -505,9 +482,8 @@
 .sq-overview-delivery progress::-moz-progress-bar { background: var(--wm-accent); }
 .sq-overview-delivery p { color: var(--wm-muted); font-size: .73rem; }
 
-@keyframes sq-journey-light {
-  from { opacity: .48; }
-  to { opacity: .92; }
+@keyframes sq-journey-climb {
+  to { stroke-dashoffset: -1.04; }
 }
 
 @container (max-width: 720px) {
@@ -538,13 +514,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sq-journey .sq-journey-atmosphere { animation: none; }
+  .sq-journey-path-glint { display: none; animation: none; }
 }
 
 @media (forced-colors: active) {
-  .sq-journey-panorama, .sq-journey-atmosphere { display: none; }
+  .sq-journey-terrain, .sq-journey-path-glint { display: none; }
   .sq-journey-path-bed { stroke: Canvas; }
-  .sq-journey-path-future, .sq-journey-path-active, .sq-journey-path-complete { stroke: CanvasText; }
+  .sq-journey-scene :is(.sq-journey-path-planned, .sq-journey-path-current, .sq-journey-path-done, .sq-journey-path-blocked) { stroke: CanvasText; }
   .sq-journey-stop[data-current=true] .sq-journey-point,
   .wm .sq-journey-stop:focus-visible { outline-color: Highlight; }
 }
