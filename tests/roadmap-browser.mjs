@@ -172,7 +172,14 @@ test("Work Tree planning on the disposable ASP.NET and PostgreSQL fixture", {
   await planner.goto(home);
   const stops = planner.locator(".sq-journey-stop strong");
   await stops.filter({ hasText: polish.title }).first().waitFor();
-  assert.deepEqual((await stops.allTextContents()).filter(title => expectedSet.has(title)), expected);
+  assert.deepEqual((await stops.allTextContents()).filter(title => expectedSet.has(title)),
+    [historical, polish, assurance].map(item => item.title));
+  await planner.getByRole("group", { name: "Delivery targets" })
+    .getByRole("button", { name: new RegExp(polish.title) }).click();
+  const release = planner.getByRole("region", { name: polish.title, exact: true });
+  const milestones = release.getByRole("region", { name: "Milestones", exact: true });
+  assert.deepEqual((await milestones.getByRole("button").allTextContents()).map(title => title.trim()),
+    [milestoneA.title, milestoneB.title]);
   const delivered = await request(work + "/" + historical.id);
   assert.equal(delivered.dueDate, priorDetail.dueDate);
   assert.deepEqual(delivered.releaseDelivery, priorDetail.releaseDelivery);

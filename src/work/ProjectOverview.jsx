@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ProjectDescription from "./ProjectDescription.jsx";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, ChevronDown, CircleAlert, GitBranch, History, ListTodo } from "lucide-react";
 import ProjectJourney from "./ProjectJourney.jsx";
 import { bugsForQA, bugStatuses, bugTriageStages, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types, workTreeGroups } from "./workModel.js";
 import "./ProjectOverview.css";
@@ -27,12 +27,12 @@ function comparePriority(a, b) {
   return priorityOrder.indexOf(b.priority) - priorityOrder.indexOf(a.priority) || compareDates(a, b);
 }
 
-function currentTargets(targets, type) {
-  const candidates = targets.filter(item => item.type === type && !targetComplete(item));
+function currentReleases(targets) {
+  const candidates = targets.filter(item => !targetComplete(item));
   const active = candidates.filter(item => activeStatuses.has(item.status) || item.releaseReady);
   return active.length
-    ? { items: active, label: `Current ${types[type].toLowerCase()}` }
-    : { items: candidates.slice(0, 1), label: `Next ${types[type].toLowerCase()}` };
+    ? { items: active, label: "Current release" }
+    : { items: candidates.slice(0, 1), label: "Next release" };
 }
 
 function summarize(model) {
@@ -47,6 +47,8 @@ function summarize(model) {
     }
   }
   collectTargets(null);
+  const releaseTargets = targets.filter(item => item.type === "release");
+  const targetOrder = new Map(targets.map((item, index) => [item.id, index]));
   const scope = new Map(targets.map(item => [item.id, []]));
   const outstanding = active.filter(isOutstanding);
   const blocked = outstanding.filter(isBlocked).sort(comparePriority);
@@ -68,16 +70,17 @@ function summarize(model) {
   const targetDetails = new Map(targets.map(item => {
     const related = scope.get(item.id);
     return [item.id, {
+      milestones: related.filter(entry => entry.type === "milestone" && targetOrder.has(entry.id))
+        .sort((a, b) => targetOrder.get(a.id) - targetOrder.get(b.id)),
       outstanding: related.filter(entry => !planningTypes.has(entry.type) && isOutstanding(entry)).sort(comparePriority),
       verified: related.filter(entry => !planningTypes.has(entry.type) && entry.complete).sort(compareDates),
       blocked: related.filter(entry => isOutstanding(entry) && isBlocked(entry)).sort(comparePriority),
     }];
   }));
 
-  const releases = currentTargets(targets, "release");
-  const releaseIds = new Set(releases.items.map(item => item.id));
-  const milestonesInScope = currentTargets(targets.filter(item => releaseIds.has(item.parentId)), "milestone");
-  const milestones = milestonesInScope.items.length ? milestonesInScope : currentTargets(targets, "milestone");
+  const releases = currentReleases(releaseTargets);
+  const scopedMilestoneIds = new Set(releaseTargets.flatMap(item => targetDetails.get(item.id).milestones.map(entry => entry.id)));
+  const standaloneMilestones = targets.filter(item => item.type === "milestone" && !scopedMilestoneIds.has(item.id));
   const audits = active.filter(isRecordedAudit);
   const achievements = active.filter(item => planningTypes.has(item.type) &&
     targetComplete(item))
@@ -85,7 +88,7 @@ function summarize(model) {
   const activity = active.map(item => ({ item, time: Date.parse(item.updatedAt || item.createdAt) }))
     .filter(entry => Number.isFinite(entry.time)).sort((a, b) => b.time - a.time);
   const people = new Map((model.people || []).map(person => [person.id, person.name]));
-  return { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people };
+  return { items, active, releaseTargets, targetDetails, standaloneMilestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people };
 }
 
 function OverviewDate({ date }) {
@@ -131,13 +134,14 @@ function TargetLinks({ plan, select, selectedId }) {
   const [expanded, setExpanded] = useState(false);
   return <div>
     <dt>{plan.label}</dt>
-    <dd>{plan.items.length ? <>
+    <dd>
       {(expanded ? plan.items : plan.items.slice(0, 2)).map(item => <button type="button"
-        key={item.id} aria-pressed={selectedId === item.id} onClick={() => select(item.id)}><span>{item.title}</span><ArrowDownRight size={14} aria-hidden="true" /></button>)}
+        key={item.id} aria-pressed={selectedId === item.id} aria-controls="squash-journey-detail" onClick={() => select(item.id)}>
+        <span>{item.title}</span><ArrowDownRight size={14} aria-hidden="true" /></button>)}
       {plan.items.length > 2 && <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
         {expanded ? "Show fewer" : `Show ${plan.items.length - 2} more`}
       </button>}
-    </> : <span>No outstanding target</span>}</dd>
+    </dd>
   </div>;
 }
 
@@ -168,13 +172,14 @@ function ScopedProgress({ item }) {
   return total ? Math.round(100 * done / total) + "% verified" : "No tracked work";
 }
 
-function TargetDetail({ item, detail, items, edit, today }) {
+function TargetDetail({ item, detail, items, edit, today, id, headingTag = "h2", children }) {
   const heading = useId();
+  const Heading = headingTag;
   const complete = targetComplete(item);
   const blocked = isBlocked(item);
   const criteriaPending = hasOpenMilestoneCriteria(item);
   const overdue = !complete && item.dueDate && item.dueDate < today;
-  return <section className="sq-journey-detail" id="squash-journey-detail" aria-labelledby={heading}>
+  return <section className="sq-journey-detail" id={id} aria-labelledby={heading}>
     <div className="sq-journey-detail-main">
       <div className="sq-journey-detail-meta">
         <span>{types[item.type]} · #{item.number}{item.releaseVersion && ` · ${item.releaseVersion}`}</span>
@@ -184,7 +189,7 @@ function TargetDetail({ item, detail, items, edit, today }) {
             : overdue ? "Overdue" : item.releaseVersion ? "Planned" : <Status item={item} />}
         </span>
       </div>
-      <h2 id={heading}>{item.title}</h2>
+      <Heading className="sq-journey-detail-title" id={heading}>{item.title}</Heading>
       {item.description && <p className="sq-journey-description">{item.description}</p>}
       <div className="sq-journey-detail-meta">
         <span>{item.dueDate ? <>{overdue ? "Overdue · " : complete ? "Planned due " : "Due "}<OverviewDate date={item.dueDate} /></> : "No due date"}</span>
@@ -216,17 +221,44 @@ function TargetDetail({ item, detail, items, edit, today }) {
       <BriefList entries={detail.blocked} empty="No blocked tickets in this scope." expandLabel="blocked tickets"
         render={entry => <li key={entry.id}><TicketLink item={entry} edit={edit} /><BlockerLinks item={entry} {...{ items, edit }} /></li>} />
     </div>
+    {children}
+  </section>;
+}
+
+function MilestoneBrowser({ entries, targetDetails, items, edit, today, standalone = false }) {
+  const heading = useId();
+  const details = useId();
+  const [selectedId, setSelectedId] = useState(null);
+  const selected = entries.find(item => item.id === selectedId);
+  const Heading = standalone ? "h2" : "h3";
+  if (!entries.length) return null;
+
+  return <section className={standalone ? "sq-overview-focus sq-journey-milestones" : "sq-journey-milestones"} aria-labelledby={heading}>
+    <Heading className="sq-journey-milestones-title" id={heading}>{standalone ? "Milestones outside releases" : "Milestones"}</Heading>
+    <ul className="sq-overview-brief">
+      {entries.map(item => <li key={item.id}>
+        <button type="button" className="sq-overview-ticket" aria-controls={details} aria-expanded={selected?.id === item.id}
+          onClick={() => setSelectedId(selectedId === item.id ? null : item.id)}>
+          <strong>{item.title}</strong><ChevronDown size={14} aria-hidden="true" />
+        </button>
+      </li>)}
+    </ul>
+    <div id={details} className="sq-journey-milestone-detail" hidden={!selected}>
+      {selected && <TargetDetail key={selected.id} item={selected} detail={targetDetails.get(selected.id)}
+        headingTag={standalone ? "h3" : "h4"} {...{ items, edit, today }} />}
+    </div>
   </section>;
 }
 
 export default function ProjectOverview({ project, model, edit, navigate, workspacePath }) {
   const today = todayFormat.format(new Date());
   const summary = useMemo(() => summarize(model), [model]);
-  const { items, active, targets, targetDetails, milestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people } = summary;
+  const { items, active, releaseTargets, targetDetails, standaloneMilestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people } = summary;
   const [selectedId, setSelectedId] = useState(null);
-  const currentIds = new Set([...milestones.items, ...releases.items].map(item => item.id));
-  const defaultTarget = releases.items[0] || milestones.items[0] || targets.findLast(targetComplete) || targets[0];
-  const selected = targets.find(item => item.id === selectedId) || defaultTarget;
+  const currentIds = new Set(releases.items.map(item => item.id));
+  const defaultTarget = releases.items[0] || releaseTargets.findLast(targetComplete) || releaseTargets[0];
+  const selected = releaseTargets.find(item => item.id === selectedId) || defaultTarget;
+  const selectedDetail = selected && targetDetails.get(selected.id);
   const { done, total } = model.progress;
   const dueSoon = deadlines.filter(item => item.dueDate >= today);
   const overdue = deadlines.filter(item => item.dueDate < today);
@@ -257,13 +289,16 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
       {model.canAddMembers && <WorkspaceLink view="settings" {...{ navigate, workspacePath }}>Project Settings</WorkspaceLink>}
     </nav>
 
-    <ProjectJourney {...{ targets, targetDetails, currentIds, today, selected }} select={setSelectedId} empty={!active.length}
+    <ProjectJourney targets={releaseTargets} {...{ targetDetails, currentIds, today, selected }} select={setSelectedId} empty={!active.length}
       onWorkTree={() => navigate("tree")}
-      current={active.length > 0 && <dl className="sq-journey-current">
+      current={releases.items.length > 0 && <dl className="sq-journey-current">
         <TargetLinks plan={releases} select={setSelectedId} selectedId={selected?.id} />
-        <TargetLinks plan={milestones} select={setSelectedId} selectedId={selected?.id} />
       </dl>}
-      detail={selected && <TargetDetail key={selected.id} item={selected} detail={targetDetails.get(selected.id)} {...{ items, edit, today }} />} />
+      detail={selected && <TargetDetail key={selected.id} item={selected} detail={selectedDetail} id="squash-journey-detail" {...{ items, edit, today }}>
+        <MilestoneBrowser entries={selectedDetail.milestones} {...{ targetDetails, items, edit, today }} />
+      </TargetDetail>} />
+
+    <MilestoneBrowser standalone entries={standaloneMilestones} {...{ targetDetails, items, edit, today }} />
 
     {total > 0 && done === total && <p className="sq-overview-note">All tracked work is verified. Work Tree is open for future planning.</p>}
 

@@ -717,44 +717,40 @@ try {
   const journey = page.getByRole("region", { name: "Project journey", exact: true });
   const deliveryTargets = journey.getByRole("group", { name: "Delivery targets", exact: true });
   await deliveryTargets.getByRole("button", { name: /Prepare the release/ }).waitFor();
-  assert.deepEqual(await deliveryTargets.getByRole("button").locator("strong").allTextContents(), [
-    "Prepare the release", "Finish the delivery milestone", "Prototype signed off", "Rollout to pilot teams", "Launch follow-up",
-  ]);
-  assert.equal(await deliveryTargets.locator("time").first().getAttribute("datetime"), daysAway(21));
+  assert.deepEqual(await deliveryTargets.getByRole("button").locator("strong").allTextContents(), [planRelease.title]);
   assert.deepEqual(await deliveryTargets.locator("[data-trail-state]").evaluateAll(
-    sections => sections.map(section => section.dataset.trailState)), ["blocked", "blocked", "done", "planned", "planned"]);
+    sections => sections.map(section => section.dataset.trailState)), ["blocked"]);
   assert.equal(await deliveryTargets.locator(".sq-journey-path-glint").count(), 0);
-  const achievedStop = deliveryTargets.getByRole("button", { name: /Prototype signed off/ });
   const releaseStop = deliveryTargets.getByRole("button", { name: /Prepare the release/ });
-  const blockedStop = deliveryTargets.getByRole("button", { name: /Finish the delivery milestone/ });
-  assert.equal(await achievedStop.getAttribute("data-state"), "done");
-  assert.equal(await achievedStop.getAttribute("data-latest"), "true");
-  assert.match(await achievedStop.getAttribute("aria-label"), /complete, 1 of 1 work units verified/i);
-  await journey.getByRole("button", { name: reachedMilestone.title, exact: true }).click();
-  await journey.getByRole("region", { name: reachedMilestone.title, exact: true }).getByText("1 of 1 work units verified").waitFor();
   await releaseStop.click();
-  assert.match(await blockedStop.getAttribute("aria-label"), /current, has blockers, 1 of 4 work units verified/i);
-  assert.equal(await blockedStop.getAttribute("data-state"), "blocked");
-  assert.equal(await blockedStop.getAttribute("data-current"), "true");
+  assert.match(await releaseStop.getAttribute("aria-label"), /current, has blockers, 1 of 4 work units verified/i);
   assert.equal(await releaseStop.getAttribute("data-state"), "blocked");
   assert.equal(await releaseStop.getAttribute("data-current"), "true");
   const releaseDetail = journey.getByRole("region", { name: planRelease.title, exact: true });
   await releaseDetail.getByText(planTask.title, { exact: true }).first().waitFor();
-  assert.equal(await deliveryTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("data-state"), "planned");
-  assert.match(await deliveryTargets.getByRole("button", { name: /Rollout to pilot teams/ }).getAttribute("aria-label"),
-    /upcoming, no tracked work/i);
-  const undatedStop = deliveryTargets.getByRole("button", { name: /Launch follow-up, no due date/i });
-  assert.match(await undatedStop.getAttribute("aria-label"), /upcoming, required criteria pending, 1 of 1 work units verified/i);
-  await undatedStop.click();
-  assert.equal(await undatedStop.locator("time").count(), 0);
-  await journey.getByRole("region", { name: "Launch follow-up", exact: true }).getByText("No due date", { exact: true }).waitFor();
-  await blockedStop.click();
-  const milestoneDetail = journey.getByRole("region", { name: dashboardMilestone.title, exact: true });
+  assert.equal(await releaseDetail.locator("time").first().getAttribute("datetime"), daysAway(21));
+
+  const standalone = page.getByRole("region", { name: "Milestones outside releases", exact: true });
+  await standalone.getByRole("button", { name: reachedMilestone.title, exact: true }).click();
+  await standalone.getByRole("region", { name: reachedMilestone.title, exact: true })
+    .getByText("1 of 1 work units verified", { exact: true }).waitFor();
+  await standalone.getByRole("button", { name: "Rollout to pilot teams", exact: true }).click();
+  await standalone.getByRole("region", { name: "Rollout to pilot teams", exact: true })
+    .getByText("No tracked work in this scope", { exact: true }).waitFor();
+  await standalone.getByRole("button", { name: followUp.title, exact: true }).click();
+  const undatedDetail = standalone.getByRole("region", { name: followUp.title, exact: true });
+  await undatedDetail.getByText("Required criteria pending", { exact: true }).waitFor();
+  await undatedDetail.getByText("No due date", { exact: true }).waitFor();
+  await undatedDetail.getByText("1 of 1 work units verified", { exact: true }).waitFor();
+  assert.equal(await undatedDetail.locator("time").count(), 0);
+
+  await releaseDetail.getByRole("button", { name: dashboardMilestone.title, exact: true }).click();
+  const milestoneDetail = releaseDetail.getByRole("region", { name: dashboardMilestone.title, exact: true });
   await milestoneDetail.getByText(planTask.title, { exact: true }).first().waitFor();
   await milestoneDetail.getByRole("button", { name: /Prepare the release/ }).waitFor();
   await milestoneDetail.getByText("1 of 4 work units verified", { exact: true }).waitFor();
-  assert.equal(await journey.getByText("Project progress", { exact: true }).count(), 0);
   await milestoneDetail.getByText("25% verified", { exact: true }).waitFor();
+  assert.equal(await journey.getByText("Project progress", { exact: true }).count(), 0);
   const blockerQueue = page.getByRole("region", { name: "Blockers requiring attention" });
   await blockerQueue.getByRole("button", { name: /Fix the release blocker/ }).waitFor();
   assert.equal(await blockerQueue.getByRole("button", { name: /Work waiting for sign-off/ }).count(), 0);
@@ -1573,28 +1569,34 @@ try {
       await browserPage.getByRole("heading", { name: projectName, exact: true }).waitFor();
       const fixtureJourney = browserPage.getByRole("region", { name: "Project journey", exact: true });
       const chart = fixtureJourney.getByRole("group", { name: "Delivery targets", exact: true });
-      await chart.getByRole("button", { name: /Pilot milestone, no due date/i }).waitFor();
-      assert.equal(await chart.getByRole("button").count(), 2);
+      const releaseStop = chart.getByRole("button", {
+        name: new RegExp(releaseItem.title + (releaseDue ? "," : ", no due date"), "i"),
+      });
+      await releaseStop.waitFor();
+      assert.equal(await chart.getByRole("button").count(), 1);
       assert.equal(await fixtureJourney.getByRole("progressbar", { name: "Verified project progress" }).count(), 0);
       assert.equal(await fixtureJourney.getByText("No delivery dates set", { exact: true }).count(), 0);
-      assert.deepEqual(await chart.locator("time").evaluateAll(dates => dates.map(date => date.dateTime)), releaseDue ? [releaseDue] : []);
       assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
-      await screenshot(browserPage, `130-${scenario}-${device}`);
+      await screenshot(browserPage, "130-" + scenario + "-" + device);
 
-      for (const [item, dueDate] of [[releaseItem, releaseDue], [milestoneItem, null]]) {
-        const stop = chart.getByRole("button", { name: new RegExp(item.title + (dueDate ? "," : ", no due date"), "i") });
-        await activate(stop);
-        const detail = fixtureJourney.getByRole("region", { name: item.title, exact: true });
-        await detail.waitFor();
-        if (dueDate) assert.equal(await detail.locator("time").first().getAttribute("datetime"), dueDate);
-        else await detail.getByText("No due date", { exact: true }).waitFor();
-        const action = item.type === "release" ? "Release details" : "Open milestone ticket";
-        await activate(detail.getByRole("button", { name: action, exact: true }));
-        const drawer = browserPage.getByRole("dialog");
-        await drawer.getByRole("heading", { name: `Work item #${item.number}`, exact: true }).waitFor();
-        await activate(drawer.getByRole("button", { name: "Close dialog", exact: true }));
-        await drawer.waitFor({ state: "hidden" });
-      }
+      await activate(releaseStop);
+      const releaseDetail = fixtureJourney.getByRole("region", { name: releaseItem.title, exact: true });
+      await releaseDetail.waitFor();
+      if (releaseDue) assert.equal(await releaseDetail.locator("time").first().getAttribute("datetime"), releaseDue);
+      else await releaseDetail.getByText("No due date", { exact: true }).waitFor();
+      const drawer = browserPage.getByRole("dialog");
+      await activate(releaseDetail.getByRole("button", { name: "Release details", exact: true }));
+      await drawer.getByRole("heading", { name: "Work item #" + releaseItem.number, exact: true }).waitFor();
+      await activate(drawer.getByRole("button", { name: "Close dialog", exact: true }));
+      await drawer.waitFor({ state: "hidden" });
+
+      await activate(releaseDetail.getByRole("button", { name: milestoneItem.title, exact: true }));
+      const milestoneDetail = releaseDetail.getByRole("region", { name: milestoneItem.title, exact: true });
+      await milestoneDetail.getByText("No due date", { exact: true }).waitFor();
+      await activate(milestoneDetail.getByRole("button", { name: "Open milestone ticket", exact: true }));
+      await drawer.getByRole("heading", { name: "Work item #" + milestoneItem.number, exact: true }).waitFor();
+      await activate(drawer.getByRole("button", { name: "Close dialog", exact: true }));
+      await drawer.waitFor({ state: "hidden" });
       console.log(`Squash #130: ${scenario} roadmap dates and ticket drill-down passed on ${device}`);
     }
   }
@@ -1721,8 +1723,9 @@ try {
   const summit = await addStop({ title: "Summit route", type: "release" });
   const pass = await addStop({ title: "Glacier pass", type: "milestone", parentId: summit.id });
   await addStop({ title: "Repair the crossing", parentId: pass.id, status: "blocked" });
-  const last = await addStop({ title: "Astronomer’s refuge", type: "milestone", parentId: summit.id, dueDate: daysAway(7) });
-  const expectedStops = [lowlands, river, highlands, saddle, late, summit, pass, last].map(item => item.title);
+  const observatory = await addStop({ title: "Observatory route", type: "release" });
+  const refuge = await addStop({ title: "Astronomer's refuge", type: "milestone", parentId: observatory.id, dueDate: daysAway(7) });
+  const expectedStops = [lowlands, highlands, summit, observatory].map(item => item.title);
 
   for (const [device, browserPage] of [["desktop", page], ["mobile", mobile]]) {
     await browserPage.goto(landscapePath);
@@ -1732,78 +1735,151 @@ try {
     const stops = chart.getByRole("button");
     await chart.getByRole("button", { name: /^Lowland crossing,/ }).waitFor();
     assert.deepEqual(await stops.locator("strong").allTextContents(), expectedStops);
-    assert.equal(await landscape.getByRole("group", { name: "Journey pages" }).count(), 0);
-    assert.ok(await scroller.evaluate(element => element.scrollWidth > element.clientWidth));
+    assert.deepEqual(await stops.evaluateAll(markers => markers.map(marker => marker.dataset.kind)),
+      Array(expectedStops.length).fill("release"));
+    assert.deepEqual(await stops.evaluateAll(markers => markers.map(marker => marker.dataset.state)),
+      ["done", "current", "blocked", "planned"]);
     assert.ok(await browserPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
-    assert.equal(await stops.nth(0).getAttribute("data-kind"), "release");
-    assert.equal(await stops.nth(1).getAttribute("data-kind"), "milestone");
-    assert.equal(await stops.nth(0).getAttribute("data-state"), "done");
-    assert.equal(await stops.nth(3).getAttribute("data-state"), "current");
-    assert.equal(await stops.nth(6).getAttribute("data-state"), "blocked");
-    assert.equal(await stops.nth(7).getAttribute("data-state"), "planned");
-    assert.equal(await stops.nth(4).getAttribute("data-state"), "planned");
-    assert.match(await stops.nth(4).getAttribute("aria-label"), /upcoming.*overdue/i);
-    assert.match(await stops.nth(6).getAttribute("aria-label"), /blockers/i);
-    await stops.nth(6).getByText(/Blocked/, { exact: false }).waitFor();
-    assert.ok((await stops.nth(3).boundingBox()).height >= 44);
-    assert.match(await stops.nth(3).getAttribute("aria-label"), /no due date, current, 1 of 3 work units verified/i);
+    assert.ok(await scroller.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+    assert.match(await stops.nth(2).getAttribute("aria-label"), /has blockers/i);
+    assert.match(await stops.nth(1).getAttribute("aria-label"), /current, 1 of 3 work units verified/i);
+    const hitArea = await stops.nth(1).boundingBox();
+    assert.ok(hitArea.width >= 44 && hitArea.height >= 44);
+
+    await browserPage.waitForFunction(() => {
+      const scene = document.querySelector(".sq-journey-scene");
+      return scene?.viewBox.baseVal.width === scene?.closest(".sq-journey-scroll").clientWidth;
+    });
     const trail = chart.locator("[data-trail-state]");
     assert.deepEqual(await trail.evaluateAll(sections => sections.map(section => section.dataset.trailState)),
-      ["done", "done", "current", "planned", "planned", "blocked", "blocked", "planned"]);
-    assert.ok(await chart.evaluate(element => {
+      ["done", "current", "blocked", "planned"]);
+    const geometry = await chart.evaluate(element => {
+      const scene = element.querySelector(".sq-journey-scene");
+      const faces = [...scene.querySelectorAll(".sq-journey-face")].map(face => face.getAttribute("d"));
       const markers = [...element.querySelectorAll(".sq-journey-point")];
-      const paths = [...element.querySelectorAll(".sq-journey-path-bed")];
-      const hasSwitchback = paths.some(path => {
+      const sections = [...scene.querySelectorAll("[data-trail-state]")];
+      const traverses = [];
+      let greatestLandmarkError = 0;
+      let lowestY;
+      let highestY;
+      let sharedGeometry = sections.length === markers.length;
+      let uphill = true;
+      sections.forEach((section, index) => {
+        const route = section.querySelector(".sq-journey-route");
+        const href = route.getAttribute("href");
+        const path = document.getElementById(href.slice(1));
+        const curve = path.getAttribute("d");
+        const contour = section.querySelector(".sq-journey-contour");
+        sharedGeometry &&= contour.getAttribute("href") === href && faces.filter(face => face.startsWith(curve)).length >= 2;
+        sharedGeometry &&= [...section.querySelectorAll("use")].every(use => use.getAttribute("href") === href);
+        const matrix = route.getScreenCTM();
         const length = path.getTotalLength();
-        const positions = Array.from({ length: 20 }, (_, step) => path.getPointAtLength(length * step / 19).x);
-        return positions.some((x, index) => x < positions[index - 1] - 0.5);
-      });
-      return hasSwitchback && paths.length === markers.length && paths.every((path, index) => {
-        const matrix = path.getScreenCTM();
-        const start = path.getPointAtLength(0).matrixTransform(matrix);
-        const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(matrix);
-        const markerMatches = (point, marker) => {
+        const points = Array.from({ length: 13 }, (_, sample) => path.getPointAtLength(length * sample / 12).matrixTransform(matrix));
+        const start = points[0];
+        const end = points.at(-1);
+        uphill &&= points.every((point, sample) => sample === 0 || point.y < points[sample - 1].y);
+        traverses.push(end.x - start.x);
+        function markerError(point, marker) {
           const bounds = marker.getBoundingClientRect();
-          return Math.hypot(point.x - bounds.x - bounds.width / 2, point.y - bounds.y - bounds.height / 2) < 1;
-        };
-        return end.y < start.y && markerMatches(end, markers[index]) && (index === 0 || markerMatches(start, markers[index - 1]));
+          return Math.hypot(point.x - bounds.x - bounds.width / 2, point.y - bounds.y - bounds.height / 2);
+        }
+        greatestLandmarkError = Math.max(greatestLandmarkError, markerError(end, markers[index]),
+          index > 0 ? markerError(start, markers[index - 1]) : 0);
+        lowestY ??= end.y;
+        highestY = end.y;
       });
-    }), "The trail climbs through switchbacks and the center of each landmark");
+      return { sharedGeometry, uphill, greatestLandmarkError, ascent: lowestY - highestY, traverses };
+    });
+    assert.ok(geometry.sharedGeometry, "Terrain faces, contours, progression and motion share the release approach curves");
+    assert.ok(geometry.uphill && geometry.ascent >= 160, "The release path rises substantially through every approach");
+    assert.ok(geometry.traverses.some(x => x < -10) && geometry.traverses.some(x => x > 10), "The climb has visible switchbacks");
+    assert.ok(geometry.greatestLandmarkError < 1, "Every landmark is centered on its route junction");
+    assert.equal(await chart.locator("image").count(), 0, "The mountain is drawn as geometry");
+
     const movingTrail = chart.locator(".sq-journey-path-glint");
+    const partial = trail.nth(1).locator(".sq-journey-verified");
     assert.equal(await movingTrail.count(), 1);
     assert.equal(await movingTrail.evaluate(path => path.closest("[data-trail-state]").dataset.trailState), "current");
+    assert.equal(parseFloat(await partial.getAttribute("stroke-dasharray")), 1 / 3);
     await scroller.scrollIntoViewIfNeeded();
     await browserPage.waitForFunction(() => document.querySelector(".sq-journey-path-glint")
       ?.getAnimations().some(animation => animation.playState === "running"));
     assert.equal(await chart.evaluate(element => element.getAnimations({ subtree: true })
       .filter(animation => animation.playState === "running").length), 1);
+    const motion = await movingTrail.evaluate(glint => {
+      const [animation] = glint.getAnimations();
+      const path = document.getElementById(glint.getAttribute("href").slice(1));
+      const length = path.getTotalLength();
+      const duration = animation.effect.getComputedTiming().duration;
+      const originalTime = animation.currentTime;
+      animation.pause();
+      function sample(fraction) {
+        animation.currentTime = duration * fraction;
+        const position = -parseFloat(getComputedStyle(glint).strokeDashoffset);
+        return {
+          position,
+          y: path.getPointAtLength(length * position).matrixTransform(glint.getScreenCTM()).y,
+        };
+      }
+      const first = sample(.23);
+      const second = sample(.68);
+      animation.currentTime = originalTime;
+      animation.play();
+      return { first, second };
+    });
+    assert.ok(motion.second.position > motion.first.position && motion.second.y < motion.first.y,
+      "The visible highlight moves uphill along the active approach");
+    if (evidence && device === "desktop") {
+      await mkdir(evidence, { recursive: true });
+      const previousTime = await movingTrail.evaluate(glint => {
+        const [animation] = glint.getAnimations();
+        animation.pause();
+        return animation.currentTime;
+      });
+      try {
+        for (let frame = 0; frame < 12; frame++) {
+          await movingTrail.evaluate((glint, position) => {
+            const [animation] = glint.getAnimations();
+            animation.currentTime = animation.effect.getComputedTiming().duration * position;
+          }, (frame + 1) / 14);
+          const name = "185-motion-" + String(frame).padStart(2, "0") + ".png";
+          await scroller.screenshot({ path: resolve(evidence, name) });
+        }
+      } finally {
+        await movingTrail.evaluate((glint, time) => {
+          const [animation] = glint.getAnimations();
+          animation.currentTime = time;
+          animation.play();
+        }, previousTime);
+      }
+    }
 
     const activate = control => device === "mobile" ? control.tap() : control.click();
-    await activate(stops.nth(4));
-    const overdueDetail = landscape.getByRole("region", { name: late.title, exact: true });
+    await activate(stops.nth(1));
+    await scroller.scrollIntoViewIfNeeded();
+    await screenshot(browserPage, "185-unified-mountain-" + device);
+    const activeDetail = landscape.getByRole("region", { name: highlands.title, exact: true });
+    await activeDetail.getByText("1 of 3 work units verified", { exact: true }).waitFor();
+    await activeDetail.getByRole("button", { name: /Independent QA sign-off/ }).waitFor();
+    await activate(activeDetail.getByRole("button", { name: late.title, exact: true }));
+    const overdueDetail = activeDetail.getByRole("region", { name: late.title, exact: true });
     await overdueDetail.getByText("Overdue", { exact: true }).waitFor();
     assert.equal(await overdueDetail.locator('[data-tone="alert"]').count(), 0);
+    assert.equal(await stops.nth(1).getAttribute("aria-pressed"), "true");
 
     const previous = landscape.getByRole("button", { name: "Previous journey stop", exact: true });
     const next = landscape.getByRole("button", { name: "Next journey stop", exact: true });
-    if (device === "mobile") {
-      await activate(stops.nth(3));
-      await scroller.scrollIntoViewIfNeeded();
-      await screenshot(browserPage, "165-current-position-mobile");
-    }
     await activate(stops.first());
-    await scroller.scrollIntoViewIfNeeded();
-    await screenshot(browserPage, `165-landscape-${device}`);
-
+    assert.ok(await previous.isDisabled());
     if (device === "desktop") {
       await stops.first().focus();
-      await browserPage.keyboard.press("ArrowRight");
+      await browserPage.keyboard.press("ArrowUp");
       await browserPage.waitForFunction(() => document.activeElement?.matches('.sq-journey-stop[aria-pressed="true"]:focus-visible'));
       assert.equal(await stops.nth(1).getAttribute("aria-pressed"), "true");
       await browserPage.keyboard.press("End");
       assert.equal(await stops.last().getAttribute("aria-pressed"), "true");
       assert.ok(await stops.last().evaluate(element => element === document.activeElement && element.matches(":focus-visible")));
-      await screenshot(browserPage, "165-keyboard-destination-desktop");
+      await screenshot(browserPage, "185-keyboard-summit-desktop");
       await browserPage.keyboard.press("Home");
       assert.equal(await stops.first().getAttribute("aria-pressed"), "true");
     } else {
@@ -1811,13 +1887,10 @@ try {
         await activate(next);
         assert.equal(await stops.nth(index).getAttribute("aria-pressed"), "true");
       }
+      assert.ok(await next.isDisabled());
       await scroller.scrollIntoViewIfNeeded();
-      await screenshot(browserPage, "165-touch-destination-mobile");
+      await screenshot(browserPage, "185-touch-summit-mobile");
     }
-
-    assert.ok(await (device === "desktop" ? previous : next).isDisabled());
-    await activate(device === "desktop" ? next : previous);
-    assert.equal(await stops.nth(device === "desktop" ? 1 : expectedStops.length - 2).getAttribute("aria-pressed"), "true");
 
     await browserPage.emulateMedia({ reducedMotion: "reduce" });
     await browserPage.waitForFunction(() => {
@@ -1827,29 +1900,37 @@ try {
         .every(animation => !animation.pending && animation.playState !== "running");
     });
     await activate(stops.last());
-    const destination = landscape.getByRole("region", { name: last.title, exact: true });
-    await activate(destination.getByRole("button", { name: "Open milestone ticket", exact: true }));
-    await browserPage.getByRole("dialog").getByRole("heading", { name: `Work item #${last.number}`, exact: true }).waitFor();
+    const destination = landscape.getByRole("region", { name: observatory.title, exact: true });
+    await activate(destination.getByRole("button", { name: refuge.title, exact: true }));
+    const refugeDetail = destination.getByRole("region", { name: refuge.title, exact: true });
+    await activate(refugeDetail.getByRole("button", { name: "Open milestone ticket", exact: true }));
+    await browserPage.getByRole("dialog").getByRole("heading", { name: "Work item #" + refuge.number, exact: true }).waitFor();
     await browserPage.emulateMedia({ reducedMotion: "no-preference" });
     if (device === "mobile") {
       await browserPage.goto(landscapePath);
-      await activate(stops.first());
+      await stops.first().waitFor();
       await scroller.scrollIntoViewIfNeeded();
+      const maxOffset = await scroller.evaluate(element => {
+        element.scrollTop = 0;
+        return element.scrollHeight - element.clientHeight;
+      });
+      assert.ok(maxOffset > 20, "Touch users can pan the mountain vertically");
       const bounds = await scroller.boundingBox();
-      const initialOffset = await scroller.evaluate(element => element.scrollLeft);
       const touch = await browserPage.context().newCDPSession(browserPage);
-      const point = fraction => ({ x: Math.round(bounds.x + bounds.width * fraction), y: Math.round(bounds.y + bounds.height * .45) });
-      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(.83)] });
-      for (const fraction of [.72, .61, .50, .39, .28, .17]) {
-        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(fraction)] });
+      const point = fraction => ({ x: Math.round(bounds.x + bounds.width * .2), y: Math.round(bounds.y + bounds.height * fraction) });
+      try {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(.83)] });
+        for (const fraction of [.72, .61, .50, .39, .28, .17]) {
+          await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(fraction)] });
+        }
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } finally {
+        await touch.detach();
       }
-      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await touch.detach();
-      await browserPage.waitForFunction(offset => document.querySelector(".sq-journey-scroll").scrollLeft > offset + 40, initialOffset);
+      await browserPage.waitForFunction(() => document.querySelector(".sq-journey-scroll").scrollTop > 20);
     }
-    console.log(`Squash #165: continuous landscape, status, ${device === "desktop" ? "keyboard" : "touch"} navigation, reduced motion and drill-down passed on ${device}`);
+    console.log("Squash #185: shared mountain geometry, verified progress, reduced motion and release drill-down passed on " + device);
   }
-
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

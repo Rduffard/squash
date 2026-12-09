@@ -106,9 +106,12 @@ test("Overview separates blockers, waiting, and QA handoffs and preserves versio
     assert.equal(await blockers.getByRole("listitem").count(), 1);
     await waitingQueue.getByRole("button", { name: new RegExp(waiting.title) }).waitFor();
     await page.goto(origin + "/?view=overview");
-    const targetStop = page.getByRole("button", { name: /Delivery milestone/ }).filter({ has: page.locator(".sq-journey-point") });
-    await targetStop.waitFor();
-    assert.doesNotMatch(await targetStop.getAttribute("aria-label"), /has blockers/);
+    const chart = page.getByRole("group", { name: "Delivery targets", exact: true });
+    const standalone = page.getByRole("region", { name: "Milestones outside releases", exact: true });
+    await standalone.getByRole("button", { name: milestone.title, exact: true }).click();
+    const milestoneDetail = standalone.getByRole("region", { name: milestone.title, exact: true });
+    await milestoneDetail.getByText("No blocked tickets in this scope.", { exact: true }).waitFor();
+    assert.equal(await chart.getByRole("button").count(), 0);
     await page.goto(origin);
     await openBlocked.click();
     const dialog = page.getByRole("dialog");

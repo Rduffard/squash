@@ -1,14 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { ArrowRight, CalendarDays, Castle, Check, ChevronLeft, ChevronRight, Circle, Compass, Flag, Landmark, Mountain, MountainSnow, OctagonAlert } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronUp, Circle, Compass, Mountain, OctagonAlert } from "lucide-react";
 import MountainTrail from "./MountainTrail.jsx";
-import { hasOpenMilestoneCriteria, isBlocked, targetComplete } from "./workModel.js";
+import { mountainRoute } from "./mountainGeometry.js";
+import { isBlocked, targetComplete } from "./workModel.js";
 
-const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
-const sceneHeight = 414;
-const stopSpacing = 184;
-const mapGutter = 104;
-const releaseLandmarks = [Castle, MountainSnow, Landmark];
 const legend = [
   { state: "done", label: "Complete" },
   { state: "current", label: "Current" },
@@ -45,12 +41,11 @@ function useVisibleMotion(ref) {
 }
 
 function JourneyStop({ point, width, selected, select, latest, today, onNavigate }) {
-  const { x, y, item, current, state } = point;
+  const { x, y, item, current, state, labelSide } = point;
   const active = item.id === selected?.id;
   const date = item.dueDate;
   const overdue = state !== "done" && date && date < today;
   const stateLabel = state === "done" ? item.releaseVersion ? "Delivered" : "Complete" : current ? "Current" : "Upcoming";
-  const LandmarkIcon = item.type === "milestone" ? Flag : releaseLandmarks[item.number % releaseLandmarks.length];
   const StatusIcon = statusIcons[state];
   const { done, total } = item.progress;
   const description = [
@@ -58,25 +53,24 @@ function JourneyStop({ point, width, selected, select, latest, today, onNavigate
     date ? fullDate.format(dateValue(date)) : "no due date",
     stateLabel,
     state === "blocked" && "has blockers",
-    hasOpenMilestoneCriteria(item) && "required criteria pending",
     overdue && "overdue",
     item.releaseVersion && state !== "done" && (item.releaseReady ? "ready to deliver" : "readiness pending"),
     total ? `${done} of ${total} work units verified` : "no tracked work",
   ].filter(Boolean).join(", ");
 
   return <button type="button" className="sq-journey-stop" data-kind={item.type} data-state={state}
-    data-current={current} data-latest={latest} data-overdue={Boolean(overdue)}
-    style={{ "--stop-x": `${100 * x / width}%`, "--stop-y": `${100 * y / sceneHeight}%` }}
+    data-current={current} data-latest={latest} data-overdue={Boolean(overdue)} data-label-side={labelSide}
+    style={{
+      "--stop-x": `${x}px`, "--stop-y": `${y}px`,
+      "--stop-label-width": `${(labelSide === "right" ? width - x : x) - 32}px`,
+    }}
     aria-label={description} aria-pressed={active} aria-controls="squash-journey-detail"
     title={description} onClick={() => select(item.id)} onKeyDown={onNavigate}>
     <span className="sq-journey-point">
-      <LandmarkIcon size={item.type === "release" ? 22 : 15} aria-hidden="true" />
-      <span className="sq-journey-status"><StatusIcon size={10} aria-hidden="true" /></span>
+      <StatusIcon size={17} aria-hidden="true" />
     </span>
     <span className="sq-journey-stop-label">
       <strong>{item.title}</strong>
-      {date ? <time dateTime={date}>{shortDate.format(dateValue(date))}</time> : <small>No due date</small>}
-      <small>{stateLabel}{state === "blocked" && " · Blocked"}{overdue && " · Overdue"}{total > 0 && ` · ${done}/${total} verified`}</small>
     </span>
   </button>;
 }
@@ -86,23 +80,16 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
   const instructions = useId();
   const region = useRef(null);
   const scroll = useRef(null);
-  const [viewportWidth, setViewportWidth] = useState(0);
+  const [width, setWidth] = useState(800);
   useVisibleMotion(region);
 
   const selectionIndex = targets.findIndex(item => item.id === selected?.id);
-  const width = Math.max(viewportWidth, 2 * mapGutter + Math.max(0, targets.length - 1) * stopSpacing);
-  const intervals = Math.max(1, targets.length - 1);
-  const ascent = Math.min(210, 104 * intervals);
-  const grades = 5;
-  const points = targets.map((item, index) => {
+  const route = mountainRoute(targets, width);
+  const points = route.points.map(point => {
+    const { item } = point;
     const current = currentIds.has(item.id);
-    const span = index / intervals;
-    // Longer roadmaps alternate traverses with five steeper grades.
-    const elevation = intervals > 8 ? (span + 2 * Math.floor(span * grades) / grades) / 3 : span;
     return {
-      item, current,
-      x: targets.length === 1 ? width / 2 : mapGutter + span * (width - 2 * mapGutter),
-      y: targets.length === 1 ? 244 : 286 - ascent * elevation,
+      ...point, current,
       state: targetState(item, targetDetails.get(item.id), current),
       ratio: item.progress.total ? item.progress.done / item.progress.total : 0,
     };
@@ -111,7 +98,7 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
 
   useEffect(() => {
     const scroller = scroll.current;
-    const observer = new ResizeObserver(() => setViewportWidth(scroller.clientWidth));
+    const observer = new ResizeObserver(() => setWidth(scroller.clientWidth));
     observer.observe(scroller);
     return () => observer.disconnect();
   }, []);
@@ -120,9 +107,11 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
     const scroller = scroll.current;
     const active = scroller.querySelector(".sq-journey-stop[aria-pressed=true]");
     if (active) {
-      const { left, width } = active.getBoundingClientRect();
+      const { top, bottom, height } = active.getBoundingClientRect();
       const viewport = scroller.getBoundingClientRect();
-      scroller.scrollLeft += left + width / 2 - viewport.left - viewport.width / 2;
+      if (top < viewport.top + 32 || bottom > viewport.bottom - 32) {
+        scroller.scrollTop += top + height / 2 - (viewport.top + viewport.height / 2);
+      }
     }
   }, [selected?.id, targets.length, width]);
 
@@ -134,7 +123,11 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
   }
 
   function onNavigate(event, index) {
-    const destinations = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: targets.length - 1 };
+    const destinations = {
+      ArrowDown: index - 1, ArrowLeft: index - 1,
+      ArrowUp: index + 1, ArrowRight: index + 1,
+      Home: 0, End: targets.length - 1,
+    };
     if (!Object.hasOwn(destinations, event.key) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     navigate(destinations[event.key], true);
@@ -150,17 +143,17 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
 
       </header>
 
-      {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll the landscape or use the arrow keys while focused on a stop. Home and End jump to either end.</span>}
+      {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll to explore the mountain. With a release selected, use Up to climb or Down to descend. Home jumps to the first release and End jumps to the summit.</span>}
       <div className="sq-journey-scroll" ref={scroll}>
         <div className="sq-journey-chart" role="group" aria-label="Delivery targets"
-          aria-describedby={targets.length > 1 ? instructions : undefined} style={{ "--sq-map-width": `${width}px`, "--sq-map-height": `${sceneHeight}px` }}>
-          <MountainTrail {...{ points, width }} height={sceneHeight} />
+          aria-describedby={targets.length > 1 ? instructions : undefined} style={{ "--sq-map-height": `${route.height}px` }}>
+          <MountainTrail {...route} {...{ points, width }} />
           {points.map((point, index) => <JourneyStop key={point.item.id} {...{ point, width, selected, select, today }}
             latest={lastDone?.id === point.item.id} onNavigate={event => onNavigate(event, index)} />)}
           {!points.length && <div className="sq-journey-blank">
             <CalendarDays size={20} aria-hidden="true" />
             <h3>{empty ? "No work items yet" : "No delivery targets yet"}</h3>
-            <span>{empty ? "Add the first release, milestone, or delivery ticket in Work Tree." : "Add a release or milestone in Work Tree."}</span>
+            <span>Add a release in Work Tree to start the journey.</span>
           </div>}
         </div>
       </div>
@@ -174,10 +167,10 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
         </div>}
         {targets.length > 1 && <div className="sq-journey-navigation" role="group" aria-label="Journey navigation">
           <button type="button" onClick={() => navigate(selectionIndex - 1)} aria-disabled={selectionIndex <= 0}
-            aria-label="Previous journey stop"><ChevronLeft size={18} aria-hidden="true" /></button>
+            aria-label="Previous journey stop"><ChevronDown size={18} aria-hidden="true" /></button>
           <span aria-live="polite">{selectionIndex + 1} / {targets.length}</span>
           <button type="button" onClick={() => navigate(selectionIndex + 1)} aria-disabled={selectionIndex === targets.length - 1}
-            aria-label="Next journey stop"><ChevronRight size={18} aria-hidden="true" /></button>
+            aria-label="Next journey stop"><ChevronUp size={18} aria-hidden="true" /></button>
         </div>}
         <button type="button" className="sq-overview-action" onClick={onWorkTree}>Open work tree <ArrowRight size={15} aria-hidden="true" /></button>
       </footer>

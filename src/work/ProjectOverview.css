@@ -132,69 +132,64 @@
 }
 
 .sq-journey-scroll {
-  overflow: auto hidden;
+  max-height: 655px;
+  overflow: hidden auto;
   scrollbar-width: thin;
   scrollbar-color: #688588 #152429;
-  overscroll-behavior-inline: contain;
 }
-
-.sq-journey-scroll:focus-visible { outline: 2px solid var(--sq-trail-light); outline-offset: -2px; }
 
 .sq-journey-chart {
   position: relative;
   isolation: isolate;
-  width: max(100%, var(--sq-map-width));
+  width: 100%;
   height: var(--sq-map-height);
-  background: #1d3639;
+  background: #153444;
 }
 
 .sq-journey-chart:has(.sq-journey-blank) { height: clamp(198px, 25vw, 258px); }
+.sq-journey-chart:has(.sq-journey-blank) .sq-journey-scene { display: none; }
 
 .sq-journey-scene {
   position: absolute;
-  z-index: 1;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
 }
 
-.sq-journey-path-bed { stroke: #122b30; stroke-width: 11; }
-.sq-journey-path-done { stroke: var(--sq-trail-complete); stroke-width: 4; }
-.sq-journey-path-planned { stroke: #8ba0a6; stroke-width: 3; stroke-dasharray: 3 6; }
-.sq-journey-path-blocked { stroke: var(--sq-trail-blocked); stroke-width: 3; stroke-dasharray: 2 6; }
-.sq-journey-path-current { stroke: #d3a650; stroke-width: 4; }
+.sq-journey-contour { stroke: #102c37; stroke-width: 7; }
+.sq-journey-path-done { stroke: var(--sq-trail-complete); stroke-width: 3; }
+.sq-journey-path-planned { stroke: #a2c1c3; stroke-width: 1.6; }
+.sq-journey-path-blocked { stroke: var(--sq-trail-blocked); stroke-width: 2.5; stroke-dasharray: .015 .017; }
+.sq-journey-path-current { stroke: #b09a67; stroke-width: 2.5; }
+.sq-journey-verified { stroke: var(--sq-trail-complete); stroke-width: 3.6; }
 
 .sq-journey-path-glint {
   stroke: #fff0ad;
   stroke-width: 4;
-  stroke-dasharray: .18 1.18;
-  stroke-dashoffset: .23;
-  animation: sq-journey-climb 2.6s linear infinite paused;
+  stroke-dasharray: .065 1.1;
+  stroke-dashoffset: .07;
+  filter: drop-shadow(0 0 3px #ffc768);
+  animation: sq-journey-climb 3.15s linear infinite paused;
 }
 
 .sq-journey[data-animating=true] .sq-journey-path-glint { animation-play-state: running; }
 
 .wm .sq-journey-stop {
   --sq-landmark: var(--sq-trail-upcoming);
-  --sq-landmark-shadow: #091a20;
   position: absolute;
   z-index: 2;
   left: var(--stop-x);
-  top: calc(var(--stop-y) - 23px);
-  transform: translateX(-50%);
+  top: var(--stop-y);
+  transform: translate(-50%, -50%);
   display: grid;
-  grid-template-rows: 46px auto;
-  justify-items: center;
-  align-items: center;
-  gap: 5px;
-  width: 152px;
-  min-height: 46px;
-  padding: 0 4px;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 50%;
   background: transparent;
-  text-align: center;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -203,96 +198,75 @@
 .sq-journey-stop[data-state=blocked] { --sq-landmark: var(--sq-trail-blocked); }
 
 .wm .sq-journey-stop:focus-visible {
-  z-index: 3;
+  z-index: 4;
   outline: 2px solid #fff3cd;
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .sq-journey-point {
-  position: relative;
   display: grid;
   place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
   color: var(--sq-landmark);
-  background: var(--sq-landmark-shadow);
+  background: #0d2835;
   border: 1px solid currentColor;
-  box-shadow: 0 2px 8px #071319de;
-}
-
-.sq-journey-stop[data-kind=release] .sq-journey-point {
-  width: 48px;
-  height: 46px;
-  border-radius: 48% 48% 24% 24%;
-}
-
-.sq-journey-stop[data-kind=milestone] .sq-journey-point {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-}
-
-.sq-journey-point > svg { filter: drop-shadow(0 1px 2px #0009); }
-
-.sq-journey-status {
-  position: absolute;
-  inset: auto -7px -3px auto;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--sq-landmark-shadow);
-  border-radius: 50%;
-  color: var(--sq-landmark-shadow);
-  background: var(--sq-landmark);
-}
-
-.sq-journey-stop[data-state=planned] .sq-journey-status {
-  color: var(--sq-landmark);
-  background: var(--sq-landmark-shadow);
+  box-shadow: 0 2px 7px #071319b0;
+  pointer-events: none;
 }
 
 .sq-journey-stop[data-current=true] .sq-journey-point {
-  outline: 1px solid var(--sq-trail-current);
+  outline: 1px solid var(--sq-landmark);
   outline-offset: 4px;
-  box-shadow: 0 0 17px #fdd17690, 0 2px 8px #071319de;
 }
+
+.sq-journey-stop[aria-pressed=true] { z-index: 3; }
 
 .sq-journey-stop[aria-pressed=true] .sq-journey-point {
-  border-width: 2px;
-  box-shadow: 0 0 0 3px #0a1b22, 0 0 0 4px var(--sq-landmark);
-}
-
-.sq-journey-stop[aria-pressed=true][data-current=true] .sq-journey-point {
-  box-shadow: 0 0 18px #fdd17690;
+  color: #0d2835;
+  background: var(--sq-landmark);
+  border-color: var(--sq-landmark);
 }
 
 .sq-journey-stop-label {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  max-width: 100%;
-  min-width: 0;
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 24px);
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: min(230px, var(--stop-label-width));
+  padding: 4px 8px;
+  border: 1px solid #b4d3cd3d;
+  border-radius: 4px;
+  background: #112b38f5;
   color: var(--sq-trail-ink);
-  text-shadow: 0 1px 2px #081519, 0 1px 7px #081519;
+  text-align: start;
+}
+
+.sq-journey-stop[data-label-side=left] .sq-journey-stop-label {
+  right: calc(50% + 24px);
+  left: auto;
+  text-align: end;
 }
 
 .sq-journey-stop-label strong {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font: 600 .99rem/1.05 Georgia, "Times New Roman", serif;
+  font-size: clamp(.74rem, 1.6cqw, .89rem);
+  font-weight: 690;
+  line-height: 1.16;
 }
 
-.sq-journey-stop[data-kind=release] .sq-journey-stop-label strong { font-size: 1.14rem; }
-.sq-journey-stop-label :is(time, small) { color: var(--sq-trail-muted); font-size: .68rem; line-height: 1.25; }
-.sq-journey-stop-label small:last-child { color: var(--sq-landmark); font-weight: 650; }
-
-.sq-journey-stop:is([aria-pressed=true], :hover) .sq-journey-stop-label strong {
-  text-decoration: underline;
-  text-decoration-color: var(--sq-landmark);
-  text-underline-offset: .2em;
+.sq-journey-stop:is([aria-pressed=true], :hover) .sq-journey-stop-label {
+  border-color: var(--sq-landmark);
 }
+
+.sq-journey-stop[aria-pressed=true] .sq-journey-stop-label { color: var(--sq-landmark); }
+
 
 .sq-journey-blank {
   position: absolute;
@@ -379,7 +353,7 @@
 }
 
 .sq-journey-detail-main { display: grid; align-content: start; justify-items: start; gap: 4px; }
-.sq-journey-detail h2 { overflow-wrap: anywhere; font-size: 1.18rem; letter-spacing: -.027em; }
+.sq-journey-detail-title { overflow-wrap: anywhere; font-size: 1.18rem; letter-spacing: -.027em; }
 .sq-journey-detail-meta { display: flex; flex-wrap: wrap; gap: 1px 9px; color: var(--wm-muted); font-size: .74rem; }
 .sq-journey-detail-meta [data-tone=done] { color: var(--wm-good); }
 .sq-journey-detail-meta [data-tone=alert], .sq-overview-brief [data-tone=alert] { color: var(--wm-error); }
@@ -389,6 +363,9 @@
 .sq-journey-scope { padding-inline-start: 16px; border-inline-start: 1px solid var(--wm-line); }
 .sq-journey-scope h3 { font-size: .81rem; font-weight: 690; margin-bottom: 3px; }
 .sq-journey-scope h3 span { color: var(--wm-muted); font-weight: 500; padding-inline-start: 3px; }
+.sq-journey-milestones { grid-column: 1 / -1; }
+.sq-journey-milestones-title { font-size: .85rem; margin-bottom: 4px; }
+.sq-journey-milestone-detail > .sq-journey-detail { margin-top: 8px; }
 
 .wm .sq-overview-action {
   display: inline-flex;
@@ -496,6 +473,7 @@
 
 @container (max-width: 510px) {
   .sq-project-overview { gap: 16px; }
+  .sq-journey-scroll { max-height: 550px; }
   .sq-journey-header { padding: 13px 13px 10px; gap: 9px; }
   .sq-journey-heading { gap: 6px; }
   .sq-journey-current { grid-template-columns: minmax(0, 1fr); gap: 5px; }
@@ -519,7 +497,7 @@
 
 @media (forced-colors: active) {
   .sq-journey-terrain, .sq-journey-path-glint { display: none; }
-  .sq-journey-path-bed { stroke: Canvas; }
+  .sq-journey-contour { stroke: Canvas; }
   .sq-journey-scene :is(.sq-journey-path-planned, .sq-journey-path-current, .sq-journey-path-done, .sq-journey-path-blocked) { stroke: CanvasText; }
   .sq-journey-stop[data-current=true] .sq-journey-point,
   .wm .sq-journey-stop:focus-visible { outline-color: Highlight; }
