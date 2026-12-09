@@ -3,6 +3,7 @@ import { WorkDialog } from "./WorkEditor.jsx";
 import { ProjectMembers, ProjectVisibility, ProjectLifecycle } from "./ProjectAccess.jsx";
 import ProjectDemo from "./ProjectDemo.jsx";
 import ProjectInvitations from "./ProjectInvitations.jsx";
+import ProjectRepositories from "./ProjectRepositories.jsx";
 import ProjectIcon from "./ProjectIcon.jsx";
 import "./projectSettings.css";
 
@@ -166,7 +167,7 @@ export default function ProjectDialog({ api, onClose, onCreated, onUpdated, onCh
   const content = <>
     {project && <nav className={inline ? "wm-tabs" : "wm-tabs wm-dialog-tabs"} aria-label="Project settings">
       {[
-        ["details", "Project details"], ["member", "Members"], ["visibility", "Visibility"],
+        ["details", "Project details"], ["repositories", "GitHub repositories"], ["member", "Members"], ["visibility", "Visibility"],
         ...(taxonomy ? [["taxonomy", "Work classifications"]] : []),
         ["invitations", "Invitations"], ["demo", "Public demo"], ["lifecycle", "Lifecycle"],
       ].map(([value, label]) => <button key={value} type="button"
@@ -174,6 +175,7 @@ export default function ProjectDialog({ api, onClose, onCreated, onUpdated, onCh
         onClick={() => setMode(value)}>{label}</button>)}
     </nav>}
     {activeMode === "taxonomy" && taxonomy ? <WorkTaxonomySettings {...{ api, taxonomy }} endpoint={taxonomyEndpoint} onSaved={setTaxonomy} /> :
+      activeMode === "repositories" ? <ProjectRepositories key={project._id} {...{ api, project }} /> :
       activeMode === "demo" ? <ProjectDemo {...{ api, project, projectUrlOrigin }} items={work} onChanged={updated} /> :
       activeMode === "invitations" ? <ProjectInvitations {...{ api, project, projectUrlOrigin }} /> :
       activeMode === "lifecycle" ? <ProjectLifecycle api={api} project={project} onChanged={updated} onRemoved={onRemoved} /> :

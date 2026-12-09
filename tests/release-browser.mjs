@@ -492,10 +492,23 @@ try {
   await page.goto(overviewPath);
   await page.getByRole("link", { name: "GitHub repository", exact: true }).waitFor();
   await activeProject(page).getByRole("link", { name: "Project Settings", exact: true }).click();
-  await projectSettings.getByRole("button", { name: "Project details", exact: true }).click();
-  await page.getByLabel("GitHub repository", { exact: true }).fill("");
-  await page.getByRole("button", { name: "Save project", exact: true }).click();
-  await projectSettings.getByText("Project details saved.", { exact: true }).waitFor();
+  // The pinned legacy release fixture lacks the native repository association API.
+  // Adapt its legacy project field so the browser exercises the current settings UI.
+  await page.route("**/github/repositories", async route => {
+    if (route.request().method() === "PATCH") {
+      assert.deepEqual(route.request().postDataJSON(), { version: 0, id: 0, remove: true });
+      const cleared = await page.request.patch(projectPath, { headers: auth, data: { repoFullName: "" } });
+      assert.equal(cleared.status(), 200);
+      return route.fulfill({ status: 204 });
+    }
+    const current = await (await page.request.get(projectPath, { headers: auth })).json();
+    return route.fulfill({ json: { version: 0, items: current.repoFullName ? [{ id: 0, name: current.repoFullName }] : [] } });
+  });
+  await page.route("**/squash/github/repositories?page=1", route => route.fulfill({ json: { items: [], nextPage: null } }));
+  await projectSettings.getByRole("button", { name: "GitHub repositories", exact: true }).click();
+  await projectSettings.getByRole("button", { name: "Load repositories", exact: true }).click();
+  await projectSettings.getByRole("button", { name: "Remove disposable/fixture", exact: true }).click();
+  await projectSettings.getByText("Repository removed.", { exact: true }).waitFor();
   assert.equal((await (await page.request.get(projectPath, { headers: auth })).json()).repoFullName, undefined);
   assert.equal((await page.request.patch(projectPath, {
     headers: memberAuth, data: { repoFullName: null },

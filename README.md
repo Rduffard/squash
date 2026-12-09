@@ -2,7 +2,7 @@
 
 Squash is a project workspace for Engineering and QA. **My Work** opens after sign-in and gathers assignments, ready work, bug corrections, eligible QA validations, deadlines, and blockers across accessible projects. **Overview** summarizes the portfolio. **Projects** lets you search, create, and manage active and archived projects. The sidebar keeps My Work, the portfolio overview, the project directory, and multiple expanded project folders available throughout the signed-in app. Inside a project, **Overview** shows delivery progress and what needs attention, **Backlog** helps prioritize actionable work, and **Work Tree** organizes the shared hierarchy, including releases and milestones. Engineering and QA each offer Board and List views for work and a dedicated queue for defects.
 
-Bugs follow one lifecycle from triage through Engineering and QA validation. Project owners can manage access and invitations, link a public GitHub repository in Project settings, and publish an explicit selection of tickets as a public demonstration.
+Bugs follow one lifecycle from triage through Engineering and QA validation. Project owners can manage access and invitations, manage authorized GitHub repositories in Project Settings, and publish an explicit selection of tickets as a public demonstration.
 
 ## Data and routes
 
@@ -50,6 +50,8 @@ Use **Edit plan** in Work Tree to update a release, milestone, or objective. Sma
 Add a release in the Work Tree and enter a version and optional codename. Set a due date for a scheduled release. A release on scope completion can stay undated. Move unfinished work to a later release by editing its parent. After verification of scope and criteria, record actual delivery with evidence from the release drawer. The History tab keeps the scope and evidence used at delivery.
 
 In Sprints, project owners can create date ranges and assign Tasks, Subtasks, and Bugs. Each ticket may belong to one sprint. Select the next sprint and add a ticket to carry it forward. The ticket keeps its existing Work Tree parent, release scope, and history. Calendar shows ticket deadlines and start dates, dated milestones and releases, recorded release delivery, and sprint ranges with links to scheduled tickets. Choose a day to narrow the agenda or show the full month.
+
+Use the GitHub repositories tab in Project Settings to connect GitHub and manage project links. In a ticket’s Discussion tab, load GitHub evidence to browse and attach commits, pull requests, checks, workflow runs, and deployments from linked repositories. Each user authorizes their own GitHub access.
 
 ## Local development and release
 

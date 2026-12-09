@@ -1,3 +1,4 @@
+import TicketGitHubEvidence from "./TicketGitHubEvidence.jsx";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
 import { accessDenied, canRecoverDraft, draftFor, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, optionMap, parentTypes, planningTypes, priorities, projectAccessLost, bugStatuses, bugTriageDispositions, disciplines, severity, statuses, ticketStatuses, types } from "./workModel.js";
@@ -895,6 +896,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             value={comment} onChange={event => setComment(event.target.value)} />
           <button className="wm-primary" disabled={!canContribute || busy || !comment.trim()}>Post comment</button>
         </form>}
+        {id && detail && <TicketGitHubEvidence key={id} {...{ api }} endpoint={root + "/" + id + "/github"} />}
         <h3>Attachments</h3>
         {detail?.attachments.map(attachment => <div key={attachment.id} className="wm-attachment">
           <button type="button" disabled={busy} onClick={() => download(attachment)}>{attachment.name}</button>
