@@ -96,6 +96,7 @@ function OverviewDate({ date }) {
 }
 
 function Status({ item }) {
+  if (item.type === "release") return statuses[item.status];
   if (item.complete) return item.type === "bug" ? bugStatuses[item.status] : statuses.done;
   if (isRecordedAudit(item)) return "Recorded audit";
   return (item.type === "bug" ? bugStatuses : statuses)[item.status];
@@ -176,7 +177,7 @@ function TargetDetail({ item, detail, items, edit, today, id, headingTag = "h2",
   const heading = useId();
   const Heading = headingTag;
   const complete = targetComplete(item);
-  const blocked = isBlocked(item);
+  const blocked = item.type === "release" ? !complete && item.status === "blocked" : isBlocked(item);
   const criteriaPending = hasOpenMilestoneCriteria(item);
   const overdue = !complete && item.dueDate && item.dueDate < today;
   return <section className="sq-journey-detail" id={id} aria-labelledby={heading}>

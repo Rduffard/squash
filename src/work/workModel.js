@@ -58,7 +58,10 @@ export function hasOpenMilestoneCriteria(item) {
 }
 
 export function targetComplete(item) {
-  return item.releaseVersion ? Boolean(item.releaseDelivery) : Boolean(item.complete && !hasOpenMilestoneCriteria(item));
+  if (item.type === "release") {
+    return item.releaseVersion ? Boolean(item.releaseDelivery) : item.status === "done";
+  }
+  return Boolean(item.complete && !hasOpenMilestoneCriteria(item));
 }
 
 export function isRecordedAudit(item) {

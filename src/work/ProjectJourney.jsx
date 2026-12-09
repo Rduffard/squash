@@ -19,7 +19,7 @@ function dateValue(date) {
 
 function targetState(item, details, current) {
   if (targetComplete(item)) return "done";
-  if (isBlocked(item) || details.blocked.length) return "blocked";
+  if ((item.type === "release" ? item.status === "blocked" : isBlocked(item)) || details.blocked.length) return "blocked";
   return current ? "current" : "planned";
 }
 

@@ -1502,17 +1502,38 @@ try {
     title: "Phase 1 Baseline Audit", type: "milestone", labels: ["phase-1-baseline-audit"],
     description: "Baseline audit completed on 2026-12-03. Evidence retained with the audit.",
   });
-  const historicalDelivery = await addTicket({ title: "Historical delivery fixture", type: "release" });
-  await addTicket({ title: "Verified delivery fixture", status: "done", parentId: historicalDelivery.id });
+  const historicalDelivery = await addTicket({ title: "Release awaiting acceptance", type: "release", status: "in_progress" });
+  const verifiedMilestone = await addTicket({ title: "Verified milestone fixture", type: "milestone", parentId: historicalDelivery.id });
+  await addTicket({ title: "Verified delivery fixture", status: "done", parentId: verifiedMilestone.id });
   seedWork(fixtureId, baselineAudit.id, {status: "done"});
   await page.goto(fixtureOverview);
+  const acceptanceStop = page.locator(".sq-journey-stop").filter({ hasText: historicalDelivery.title });
+  await acceptanceStop.and(page.locator('[data-state="current"][data-current="true"]')).waitFor();
+  await acceptanceStop.click();
+  const acceptanceDetail = page.getByRole("region", { name: historicalDelivery.title, exact: true });
+  await acceptanceDetail.getByText("In Progress", { exact: true }).waitFor();
+  await acceptanceDetail.getByText("100% verified", { exact: true }).waitFor();
   const achievements = page.getByRole("region", { name: "Completed achievements" });
+  assert.equal(await achievements.getByRole("button", { name: new RegExp(historicalDelivery.title) }).count(), 0);
+  const roadmapView = page.getByRole("group", { name: "Roadmap view" });
+  await roadmapView.getByRole("button", { name: "Milestones" }).click();
+  await page.locator('.sq-journey-stop[data-state="done"]').filter({ hasText: verifiedMilestone.title }).waitFor();
+
+  const releasePath = fixtureRoot + "/work/" + historicalDelivery.id;
+  const awaitingAcceptance = await (await page.request.get(releasePath, { headers: auth })).json();
+  assert.equal(awaitingAcceptance.status, "in_progress");
+  assert.equal(awaitingAcceptance.complete, true);
+  const acceptance = await page.request.patch(releasePath, {
+    headers: auth, data: { version: awaitingAcceptance.version, status: "done" },
+  });
+  assert.equal(acceptance.status(), 200, await acceptance.text());
+  await page.reload();
+  await acceptanceStop.and(page.locator('[data-state="done"][data-current="false"]')).waitFor();
   await achievements.getByText("Recorded audit · No delivery scope", { exact: true }).waitFor();
   await achievements.getByRole("button", { name: new RegExp(historicalDelivery.title) }).waitFor();
   await achievements.getByRole("button", { name: /Phase 1 Baseline Audit/ }).click();
   await page.waitForURL(fixtureOverview + "/tickets/" + baselineAudit.number);
   await page.getByRole("dialog").getByText("Recorded audit · No delivery scope", { exact: true }).waitFor();
-  assert.equal((await (await page.request.get(fixtureRoot + "/work/" + historicalDelivery.id, { headers: auth })).json()).status, "backlog");
 
   await mobile.setViewportSize({ width: 390, height: 844 });
   for (const [scenario, projectName, releaseDue] of [
@@ -1688,6 +1709,10 @@ try {
   const lowlands = await addStop({ title: "Lowland crossing", type: "release" });
   const river = await addStop({ title: "River camp", type: "milestone", parentId: lowlands.id });
   await addStop({ title: "Survey the river ford", parentId: river.id, status: "done" });
+  const lowlandsAccepted = await page.request.patch(`${projectList}/${landscapeId}/work/${lowlands.id}`, {
+    headers: auth, data: { version: lowlands.version, status: "done" },
+  });
+  assert.equal(lowlandsAccepted.status(), 200, await lowlandsAccepted.text());
   const highlands = await addStop({ title: "Highland expedition", type: "release", status: "in_progress", dueDate: daysAway(21) });
   const saddle = await addStop({ title: "Windward saddle", type: "milestone", parentId: highlands.id, status: "in_progress" });
   await addStop({ title: "Survey the first ridgeline", parentId: saddle.id, status: "done" });
