@@ -213,8 +213,9 @@ test("shared tables keep ticket identity, permissions and workflow across five v
   await worker.goto(home + "/engineering/bugs");
   await worker.getByRole("button", { name: /^With QA/ }).click();
   await rowFor(worker, validation).getByRole("cell", { name: "In QA", exact: true }).waitFor();
-  const denied = await patch(validation, { status: "done" }, 2, 403);
-  assert.ok(denied);
+  await patch(validation, { status: "done" }, 2, 409);
+  await request(work + "/" + validation.id + "/verification", { method: "POST", actor: 2, status: 403,
+    body: { version: validation.version, outcome: "pass", evidence: "Worker cannot submit QA." } });
   await qa.reload();
   await rowFor(qa, validation).getByRole("button", { name: /^Verification for/ }).click();
   const editor = qa.getByRole("dialog");
@@ -225,4 +226,59 @@ test("shared tables keep ticket identity, permissions and workflow across five v
   assert.equal(verified.status, "done");
   assert.equal(verified.activity.find(entry => entry.type === "verification_recorded").method, "independent_qa");
   console.log("Backlog rank and priority, viewer permissions, Engineering visibility during QA, and independent fixture verification passed");
+
+  const bulkWorker = await open(2, 1440);
+  await bulkWorker.goto(home + "/engineering/list");
+  await rowFor(bulkWorker, engineering).getByRole("checkbox").press("Space");
+  await rowFor(bulkWorker, prerequisite).getByRole("checkbox").press("Space");
+  await bulkWorker.getByRole("combobox", { name: "Bulk change" }).selectOption("priority:low");
+  await bulkWorker.getByRole("button", { name: "Apply to 2 selected" }).press("Enter");
+  const workerResults = bulkWorker.getByRole("region", { name: "Bulk change results" });
+  await workerResults.getByText(/Engineering task.*Updated/).waitFor();
+  await workerResults.getByText(/Prerequisite for shared table.*Denied/).waitFor();
+  assert.equal((await request(work + "/" + engineering.id)).priority, "low");
+  assert.equal((await request(work + "/" + prerequisite.id)).priority, "medium");
+
+  const mobileOwner = await open(1, 390);
+  await mobileOwner.goto(home + "/engineering/bugs");
+  const bugSelection = rowFor(mobileOwner, bug).getByRole("checkbox");
+  await bugSelection.tap();
+  const mobileChange = mobileOwner.getByRole("combobox", { name: "Bulk change" });
+  assert.equal(await mobileChange.locator('option[value="assigneeId:' + subject(4) + '"]').count(), 0);
+  await mobileChange.selectOption("assigneeId:");
+  await mobileOwner.getByRole("button", { name: "Apply to 1 selected" }).tap();
+  const mobileResults = mobileOwner.getByRole("region", { name: "Bulk change results" });
+  await mobileResults.getByText(/CSV export.*Updated/).waitFor();
+  const unassigned = await request(work + "/" + bug.id);
+  assert.equal(unassigned.assigneeId, null);
+  assert.equal(unassigned.severity, "major");
+
+  let attempts = 0;
+  await mobileOwner.route(webOrigin + work + "/" + bug.id, async route => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    attempts++;
+    if (attempts === 1) return route.abort();
+    if (attempts === 3) {
+      const concurrent = await request(work + "/" + bug.id);
+      await patch(concurrent, { severity: "minor" });
+    }
+    return route.fallback();
+  });
+  await mobileChange.selectOption("assigneeId:" + subject(2));
+  await mobileOwner.getByRole("button", { name: "Apply to 1 selected" }).tap();
+  await mobileResults.getByText(/CSV export.*Unconfirmed/).waitFor();
+  await mobileResults.getByRole("button", { name: "Retry unconfirmed items" }).tap();
+  await mobileResults.getByText(/CSV export.*Updated/).waitFor();
+  assert.equal((await request(work + "/" + bug.id)).assigneeId, subject(2));
+  await mobileOwner.reload();
+  await bugSelection.tap();
+  await mobileChange.selectOption("priority:high");
+  await mobileOwner.getByRole("button", { name: "Apply to 1 selected" }).tap();
+  await mobileResults.getByText(/CSV export.*Conflict/).waitFor();
+  const concurrent = await request(work + "/" + bug.id);
+  assert.equal(concurrent.priority, "medium");
+  assert.equal(concurrent.severity, "minor");
+  assert.equal(attempts, 3);
+  assert.equal(await mobileOwner.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+  console.log("Bulk priority mixed permissions, mobile assignment and unassignment, eligibility, retry and stale-version conflict passed");
 });

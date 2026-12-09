@@ -18,13 +18,13 @@ function relatedTicket(item, edit, label) {
 }
 
 export default function WorkTable({ title, visible, groups, items, people = {}, edit, selectedId, scope,
-  extras = [], backlog, publicPreview, empty, selectable = !publicPreview, renderSelection, children }) {
+  extras = [], backlog, publicPreview, empty, selectable = !publicPreview, renderSelection, selectionContext, children }) {
   const [preferences, setPreferences] = useWorkspacePreference("columns", {}, scope);
   const [dependencyId, setDependencyId] = useState(null);
   const dialog = useRef(null);
   const dialogTitle = useId();
   const rows = groups ? groups.flatMap(group => group.rows) : visible;
-  const selectionScope = JSON.stringify(rows.map(item => item.id).sort());
+  const selectionScope = JSON.stringify([selectionContext, rows.map(item => item.id).sort()]);
   const [selection, setSelection] = useState({ scope: selectionScope, ids: [] });
   if (selection.scope !== selectionScope) setSelection({ scope: selectionScope, ids: [] });
   const selected = new Set(selection.scope === selectionScope ? selection.ids : []);
@@ -115,10 +115,10 @@ export default function WorkTable({ title, visible, groups, items, people = {}, 
           <button type="button" onClick={() => setPreferences({})}>Reset fields and widths</button>
         </div>
       </details>
-      {selectable && <span role="status">{selected.size > 0 ? selected.size + " selected" : ""}</span>}
+      {selectable && <span role="status">{selected.size > 0 ? selected.size + " selected in this view" : ""}</span>}
       {selectable && selected.size > 0 && <button type="button" onClick={() => setSelection({ scope: selectionScope, ids: [] })}>Clear selection</button>}
-      {selectable && renderSelection?.(rows.filter(item => selected.has(item.id)))}
     </div>}
+    {selectable && renderSelection?.(rows.filter(item => selected.has(item.id)))}
     {rows.length === 0 ? empty : groups ? groups.map(group => <section key={group.title} className="wm-queue-group" aria-label={group.title}>
       <h3 data-priority={group.priority}>{group.title} <span>{group.rows.length}</span></h3>
       {renderTable(group.rows, group.title)}

@@ -393,3 +393,13 @@
   .wm .wm-shared-table .wm-item-title { min-height: 44px; }
   .wm .wm-shared-table input[type="checkbox"] { width: 20px; height: 20px; }
 }
+
+.wm-bulk-work:empty { display: none; }
+.wm-bulk-work { margin: 0 14px 10px; overflow-wrap: anywhere; }
+.wm-bulk-work form, .wm-bulk-work label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wm-bulk-work select { max-width: 100%; min-width: 0; }
+@media (max-width: 600px) {
+  .wm-bulk-work :is(button, select) { min-height: 44px; }
+}
+.wm-bulk-work section { margin-block: 8px; padding: 8px; border: 1px solid var(--wm-line); border-radius: 8px; }
+.wm-bulk-work section button { margin-inline-end: 8px; }

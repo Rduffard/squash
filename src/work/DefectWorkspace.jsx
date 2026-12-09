@@ -25,7 +25,7 @@ function blockersFor(item) {
   return [...new Set([...(item.waitingOn || []), ...(item.revalidationIds || [])])];
 }
 
-export default function DefectWorkspace({ model, people, items, qa, edit, selectedId, tableScope, filters, changeFilter, applyFilters, savedQueries, tags, creativeOptions }) {
+export default function DefectWorkspace({ model, people, items, qa, edit, selectedId, tableScope, renderSelection, selectionContext, filters, changeFilter, applyFilters, savedQueries, tags, creativeOptions }) {
   const queues = qa ? qaQueues : engineeringQueues;
   const { search, sort, showArchived } = filters;
   const [showFilters, setShowFilters] = useState(false);
@@ -101,7 +101,8 @@ export default function DefectWorkspace({ model, people, items, qa, edit, select
       </div>
     </div>
     <p className="wm-result-count wm-defect-count" role="status">{visible.length} {visible.length === 1 ? "bug" : "bugs"}</p>
-    <WorkTable title={queue.title + " defects"} scope={tableScope} {...{ visible, items, people, edit, selectedId, extras }}
+    <WorkTable title={queue.title + " defects"} scope={tableScope} {...{ visible, items, people, edit, selectedId, extras, renderSelection }}
+      selectionContext={JSON.stringify([selectionContext, queue.id])}
       empty={<div className="wm-empty wm-list-empty">
         <strong>{query || filterCount ? "No bugs match your filters" : "No bugs in this queue"}</strong>
         {!query && !filterCount && queue.id === "validation" && <p>Engineering fixes appear here when they are handed to QA.</p>}

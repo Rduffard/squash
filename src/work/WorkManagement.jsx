@@ -7,6 +7,7 @@ import { PortfolioExplorer } from "./ProjectExplorer.jsx";
 import ProjectDialog from "./ProjectDialog.jsx";
 import { isScheduleView, labels, preferredFormat, ticketPath, ticketWorkspace, workspaceView } from "./workspaceViews.js";
 import WorkTable from "./WorkTable.jsx";
+import BulkWorkActions from "./BulkWorkActions.jsx";
 import Kanban from "./Kanban.jsx";
 import ProjectOverview from "./ProjectOverview.jsx";
 import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
@@ -114,11 +115,15 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
     });
   }
 
+  function patchTicket(item, patch, signal) {
+    return api(root + "/" + item.id, { method: "PATCH", body: { ...patch, version: item.version }, signal });
+  }
+
   async function change(item, patch) {
     const key = item.id + ":" + Object.keys(patch).sort().join(",");
     setBusy(true);
     try {
-      await api(root + "/" + item.id, { method: "PATCH", body: { ...patch, version: item.version } });
+      await patchTicket(item, patch);
       dismissMutation(key);
     } catch (failure) {
       if (projectAccessLost(failure)) { closeUnavailable(); return; }
@@ -245,6 +250,10 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const { group, label } = labels[view];
   const tableScope = "work-table:" + (model.actorId || "local") + ":" + projectId + ":" + view;
   const selectedId = selection?.id || lastSelectedId;
+  const selectionContext = JSON.stringify(filters);
+  const renderSelection = !snapshot && !project.archivedAt && ["owner", "worker", "qa"].includes(model.role)
+    ? selected => <BulkWorkActions rows={selected} {...{ model, patchTicket, refreshData, busy }}
+      onUnavailable={closeUnavailable} /> : undefined;
   return <>
     <header className="wm-page-head">
       <div>
@@ -318,13 +327,13 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
       <Kanban key={view} {...{ visible, items, people, change, create, qa, filtered, busy }} edit={open}
         selectedId={selection?.id || lastSelectedId} canAssign={model.role === "owner"}
         canEdit={item => !project.archivedAt && !item.archivedAt && canEditTicket(model, item)} allowDrop={!busy && canCreate} /> :
-      work ? <WorkTable key={tableScope} {...{ visible, items, people, selectedId }} edit={open} scope={tableScope} title="Tickets"
+      work ? <WorkTable key={tableScope} {...{ visible, items, people, selectedId, renderSelection, selectionContext }} edit={open} scope={tableScope} title="Tickets"
         empty={<div className="wm-empty wm-list-empty">
           <strong>{filtered ? "No tickets match your filters" : "No tickets in this view"}</strong>
           <p>{filtered ? "Clear a filter or try a different search." : "Tickets will appear here when they enter this workspace."}</p>
         </div>} /> : defects ?
-      <DefectWorkspace key={view} {...{ model, people, items, qa, tableScope, selectedId, filters, changeFilter, applyFilters, savedQueries, tags, creativeOptions }} edit={open} /> :
-      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered, tableScope, selectedId }} all={model.items} edit={open} sort={sort}
+      <DefectWorkspace key={view} {...{ model, people, items, qa, tableScope, selectedId, renderSelection, selectionContext, filters, changeFilter, applyFilters, savedQueries, tags, creativeOptions }} edit={open} /> :
+      <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered, tableScope, selectedId, renderSelection, selectionContext }} all={model.items} edit={open} sort={sort}
         moveRank={model.canRankBacklog && !snapshot && !project.archivedAt && !showArchived ? moveRank : undefined}
         rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType || creativeDiscipline || tag || sort)}
         canCreatePlanning={canPlanRoadmap(model)}
