@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronUp, Circle, Compass, Mountain, OctagonAlert } from "lucide-react";
-import MountainTrail from "./MountainTrail.jsx";
-import { mountainRoute } from "./mountainGeometry.js";
+import MountainLandscape from "./MountainLandscape.jsx";
+import { surveyMountain } from "./mountainGeometry.js";
 import { isBlocked, targetComplete } from "./workModel.js";
 
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -75,7 +75,7 @@ function JourneyStop({ point, width, selected, select, latest, today, onNavigate
   </button>;
 }
 
-export default function ProjectJourney({ targets, targetDetails, currentIds, today, selected, select, empty, onWorkTree, current, detail }) {
+export default function ProjectJourney({ targets, targetDetails, currentIds, currentReleaseId, today, selected, select, empty, onWorkTree, current, detail }) {
   const heading = useId();
   const instructions = useId();
   const region = useRef(null);
@@ -84,15 +84,21 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
   useVisibleMotion(region);
 
   const selectionIndex = targets.findIndex(item => item.id === selected?.id);
-  const route = mountainRoute(targets, width);
-  const points = route.points.map(point => {
+  const terrain = surveyMountain(targets, width);
+  const points = terrain.landmarks.map(point => {
     const { item } = point;
     const current = currentIds.has(item.id);
     return {
       ...point, current,
       state: targetState(item, targetDetails.get(item.id), current),
-      ratio: item.progress.total ? item.progress.done / item.progress.total : 0,
     };
+  });
+  const states = points.map(({ item, state }, index) => {
+    // The active release sits at the start of this edge, one landmark below.
+    const previous = points[index - 1];
+    if (previous && previous.item.id === currentReleaseId) return "current";
+    const reached = item.id === currentReleaseId && previous?.state === "done";
+    return state === "done" || reached ? "done" : "planned";
   });
   const lastDone = targets.findLast(targetComplete);
 
@@ -143,11 +149,11 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, tod
 
       </header>
 
-      {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll to explore the mountain. With a release selected, use Up to climb or Down to descend. Home jumps to the first release and End jumps to the summit.</span>}
+      {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll to explore the mountain. With a release selected, use Up to climb or Down to descend. Home jumps to the first release and End jumps to the last release.</span>}
       <div className="sq-journey-scroll" ref={scroll}>
         <div className="sq-journey-chart" role="group" aria-label="Delivery targets"
-          aria-describedby={targets.length > 1 ? instructions : undefined} style={{ "--sq-map-height": `${route.height}px` }}>
-          <MountainTrail {...route} {...{ points, width }} />
+          aria-describedby={targets.length > 1 ? instructions : undefined} style={{ "--sq-map-height": `${terrain.height}px` }}>
+          <MountainLandscape {...{ terrain, states, width }} />
           {points.map((point, index) => <JourneyStop key={point.item.id} {...{ point, width, selected, select, today }}
             latest={lastDone?.id === point.item.id} onNavigate={event => onNavigate(event, index)} />)}
           {!points.length && <div className="sq-journey-blank">

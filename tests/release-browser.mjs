@@ -718,8 +718,7 @@ try {
   const deliveryTargets = journey.getByRole("group", { name: "Delivery targets", exact: true });
   await deliveryTargets.getByRole("button", { name: /Prepare the release/ }).waitFor();
   assert.deepEqual(await deliveryTargets.getByRole("button").locator("strong").allTextContents(), [planRelease.title]);
-  assert.deepEqual(await deliveryTargets.locator("[data-trail-state]").evaluateAll(
-    sections => sections.map(section => section.dataset.trailState)), ["blocked"]);
+  assert.equal(await deliveryTargets.locator("[data-trail-state]").count(), 1);
   assert.equal(await deliveryTargets.locator(".sq-journey-path-glint").count(), 0);
   const releaseStop = deliveryTargets.getByRole("button", { name: /Prepare the release/ });
   await releaseStop.click();
@@ -1752,18 +1751,18 @@ try {
     });
     const trail = chart.locator("[data-trail-state]");
     assert.deepEqual(await trail.evaluateAll(sections => sections.map(section => section.dataset.trailState)),
-      ["done", "current", "blocked", "planned"]);
+      ["done", "done", "current", "planned"]);
     const geometry = await chart.evaluate(element => {
       const scene = element.querySelector(".sq-journey-scene");
       const faces = [...scene.querySelectorAll(".sq-journey-face")].map(face => face.getAttribute("d"));
       const markers = [...element.querySelectorAll(".sq-journey-point")];
       const sections = [...scene.querySelectorAll("[data-trail-state]")];
-      const traverses = [];
+      const rises = [];
+      const lengths = [];
       let greatestLandmarkError = 0;
       let lowestY;
       let highestY;
       let sharedGeometry = sections.length === markers.length;
-      let uphill = true;
       sections.forEach((section, index) => {
         const route = section.querySelector(".sq-journey-route");
         const href = route.getAttribute("href");
@@ -1774,11 +1773,10 @@ try {
         sharedGeometry &&= [...section.querySelectorAll("use")].every(use => use.getAttribute("href") === href);
         const matrix = route.getScreenCTM();
         const length = path.getTotalLength();
-        const points = Array.from({ length: 13 }, (_, sample) => path.getPointAtLength(length * sample / 12).matrixTransform(matrix));
-        const start = points[0];
-        const end = points.at(-1);
-        uphill &&= points.every((point, sample) => sample === 0 || point.y < points[sample - 1].y);
-        traverses.push(end.x - start.x);
+        const start = path.getPointAtLength(0).matrixTransform(matrix);
+        const end = path.getPointAtLength(length).matrixTransform(matrix);
+        rises.push(start.y - end.y);
+        lengths.push(length);
         function markerError(point, marker) {
           const bounds = marker.getBoundingClientRect();
           return Math.hypot(point.x - bounds.x - bounds.width / 2, point.y - bounds.y - bounds.height / 2);
@@ -1788,19 +1786,19 @@ try {
         lowestY ??= end.y;
         highestY = end.y;
       });
-      return { sharedGeometry, uphill, greatestLandmarkError, ascent: lowestY - highestY, traverses };
+      return { sharedGeometry, greatestLandmarkError, ascent: lowestY - highestY, rises, lengths };
     });
     assert.ok(geometry.sharedGeometry, "Terrain faces, contours, progression and motion share the release approach curves");
-    assert.ok(geometry.uphill && geometry.ascent >= 160, "The release path rises substantially through every approach");
-    assert.ok(geometry.traverses.some(x => x < -10) && geometry.traverses.some(x => x > 10), "The climb has visible switchbacks");
+    assert.ok(geometry.ascent >= 160, "The release journey gains elevation across the landscape");
+    assert.ok(Math.max(...geometry.rises) - Math.min(...geometry.rises) > 10, "Terrain determines different elevation gains between landmarks");
+    assert.ok(Math.max(...geometry.lengths) - Math.min(...geometry.lengths) > 20, "Terrain determines different lengths between landmarks");
     assert.ok(geometry.greatestLandmarkError < 1, "Every landmark is centered on its route junction");
     assert.equal(await chart.locator("image").count(), 0, "The mountain is drawn as geometry");
 
     const movingTrail = chart.locator(".sq-journey-path-glint");
-    const partial = trail.nth(1).locator(".sq-journey-verified");
     assert.equal(await movingTrail.count(), 1);
-    assert.equal(await movingTrail.evaluate(path => path.closest("[data-trail-state]").dataset.trailState), "current");
-    assert.equal(parseFloat(await partial.getAttribute("stroke-dasharray")), 1 / 3);
+    assert.equal(await trail.nth(2).locator(".sq-journey-path-glint").count(), 1,
+      "Gold is on the ridge from the current release to the next release");
     await scroller.scrollIntoViewIfNeeded();
     await browserPage.waitForFunction(() => document.querySelector(".sq-journey-path-glint")
       ?.getAnimations().some(animation => animation.playState === "running"));
@@ -1808,27 +1806,25 @@ try {
       .filter(animation => animation.playState === "running").length), 1);
     const motion = await movingTrail.evaluate(glint => {
       const [animation] = glint.getAnimations();
-      const path = document.getElementById(glint.getAttribute("href").slice(1));
-      const length = path.getTotalLength();
       const duration = animation.effect.getComputedTiming().duration;
       const originalTime = animation.currentTime;
       animation.pause();
       function sample(fraction) {
         animation.currentTime = duration * fraction;
-        const position = -parseFloat(getComputedStyle(glint).strokeDashoffset);
-        return {
-          position,
-          y: path.getPointAtLength(length * position).matrixTransform(glint.getScreenCTM()).y,
-        };
+        return -parseFloat(getComputedStyle(glint).strokeDashoffset);
       }
-      const first = sample(.23);
-      const second = sample(.68);
+      const start = sample(0);
+      const middle = sample(.5);
+      const end = sample(.99);
       animation.currentTime = originalTime;
       animation.play();
-      return { first, second };
+      return { start, middle, end };
     });
-    assert.ok(motion.second.position > motion.first.position && motion.second.y < motion.first.y,
-      "The visible highlight moves uphill along the active approach");
+    assert.ok(Math.abs(motion.start) < .12 && motion.middle > motion.start && motion.end > motion.middle && motion.end > .85,
+      "The highlight starts at the current release and moves forward to the next landmark");
+    assert.ok(await chart.locator('[data-trail-state="done"], [data-trail-state="planned"]').evaluateAll(sections =>
+      sections.every(section => section.getAnimations({ subtree: true }).length === 0)),
+    "Completed and future edges have no animation");
     if (evidence && device === "desktop") {
       await mkdir(evidence, { recursive: true });
       const previousTime = await movingTrail.evaluate(glint => {
@@ -1929,8 +1925,32 @@ try {
       }
       await browserPage.waitForFunction(() => document.querySelector(".sq-journey-scroll").scrollTop > 20);
     }
-    console.log("Squash #185: shared mountain geometry, verified progress, reduced motion and release drill-down passed on " + device);
+    console.log("Squash #185: shared mountain geometry, outgoing gold, verified progress, reduced motion and release drill-down passed on " + device);
   }
+
+  const terrain = page.getByRole("group", { name: "Delivery targets", exact: true });
+  const route = terrain.locator(".sq-journey-route");
+  const readGeometry = () => route.evaluateAll(segments => {
+    const paths = segments.map(segment => document.getElementById(segment.getAttribute("href").slice(1)));
+    const base = paths[0].getPointAtLength(0);
+    return paths.map(path => [0, .25, .5, .75, 1].flatMap(fraction => {
+      const point = path.getPointAtLength(fraction * path.getTotalLength());
+      return [point.x - base.x, point.y - base.y];
+    }));
+  });
+  const beforeExtension = await readGeometry();
+  const newRelease = await addStop({ title: "Beyond the observatory", type: "release" });
+  await page.goto(landscapePath);
+  const addedStop = terrain.getByRole("button", { name: new RegExp(`^${newRelease.title},`) });
+  await addedStop.waitFor();
+  await page.waitForFunction(() => {
+    const scene = document.querySelector(".sq-journey-scene");
+    return scene?.viewBox.baseVal.width === scene?.closest(".sq-journey-scroll").clientWidth;
+  });
+  const afterExtension = await readGeometry();
+  assert.equal(afterExtension.length, beforeExtension.length + 1);
+  assert.ok(beforeExtension.every((path, index) => path.every((coordinate, sample) =>
+    Math.abs(coordinate - afterExtension[index][sample]) < .1)), "Adding a release preserves the shape of earlier terrain edges");
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

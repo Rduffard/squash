@@ -157,18 +157,17 @@
   pointer-events: none;
 }
 
-.sq-journey-contour { stroke: #102c37; stroke-width: 7; }
-.sq-journey-path-done { stroke: var(--sq-trail-complete); stroke-width: 3; }
-.sq-journey-path-planned { stroke: #a2c1c3; stroke-width: 1.6; }
-.sq-journey-path-blocked { stroke: var(--sq-trail-blocked); stroke-width: 2.5; stroke-dasharray: .015 .017; }
-.sq-journey-path-current { stroke: #b09a67; stroke-width: 2.5; }
-.sq-journey-verified { stroke: var(--sq-trail-complete); stroke-width: 3.6; }
+.sq-journey-contour { stroke: #183846; stroke-width: 4; }
+.sq-journey-path-done { stroke: var(--sq-trail-complete); stroke-width: 2.6; }
+.sq-journey-path-planned { stroke: #abbdc3; stroke-width: 1.15; }
+.sq-journey-path-current { stroke: #d6b479; stroke-width: 2.5; }
+.sq-journey-continuation { stroke: #aac9c0; stroke-width: 1.25; opacity: .48; }
 
 .sq-journey-path-glint {
   stroke: #fff0ad;
   stroke-width: 4;
-  stroke-dasharray: .065 1.1;
-  stroke-dashoffset: .07;
+  stroke-dasharray: .09 1.1;
+  stroke-dashoffset: 0;
   filter: drop-shadow(0 0 3px #ffc768);
   animation: sq-journey-climb 3.15s linear infinite paused;
 }
@@ -496,9 +495,9 @@
 }
 
 @media (forced-colors: active) {
-  .sq-journey-terrain, .sq-journey-path-glint { display: none; }
+  .sq-journey-terrain, .sq-journey-path-glint, .sq-journey-continuation { display: none; }
   .sq-journey-contour { stroke: Canvas; }
-  .sq-journey-scene :is(.sq-journey-path-planned, .sq-journey-path-current, .sq-journey-path-done, .sq-journey-path-blocked) { stroke: CanvasText; }
+  .sq-journey-scene .sq-journey-route { stroke: CanvasText; }
   .sq-journey-stop[data-current=true] .sq-journey-point,
   .wm .sq-journey-stop:focus-visible { outline-color: Highlight; }
 }

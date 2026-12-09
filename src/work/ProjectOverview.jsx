@@ -31,7 +31,7 @@ function currentReleases(targets) {
   const candidates = targets.filter(item => !targetComplete(item));
   const active = candidates.filter(item => activeStatuses.has(item.status) || item.releaseReady);
   return active.length
-    ? { items: active, label: "Current release" }
+    ? { items: active, label: "Current release", currentId: active[0].id }
     : { items: candidates.slice(0, 1), label: "Next release" };
 }
 
@@ -256,6 +256,7 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
   const { items, active, releaseTargets, targetDetails, standaloneMilestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people } = summary;
   const [selectedId, setSelectedId] = useState(null);
   const currentIds = new Set(releases.items.map(item => item.id));
+  const currentReleaseId = releases.currentId;
   const defaultTarget = releases.items[0] || releaseTargets.findLast(targetComplete) || releaseTargets[0];
   const selected = releaseTargets.find(item => item.id === selectedId) || defaultTarget;
   const selectedDetail = selected && targetDetails.get(selected.id);
@@ -289,7 +290,7 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
       {model.canAddMembers && <WorkspaceLink view="settings" {...{ navigate, workspacePath }}>Project Settings</WorkspaceLink>}
     </nav>
 
-    <ProjectJourney targets={releaseTargets} {...{ targetDetails, currentIds, today, selected }} select={setSelectedId} empty={!active.length}
+    <ProjectJourney targets={releaseTargets} {...{ targetDetails, currentIds, currentReleaseId, today, selected }} select={setSelectedId} empty={!active.length}
       onWorkTree={() => navigate("tree")}
       current={releases.items.length > 0 && <dl className="sq-journey-current">
         <TargetLinks plan={releases} select={setSelectedId} selectedId={selected?.id} />
