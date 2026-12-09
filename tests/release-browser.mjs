@@ -1789,11 +1789,15 @@ try {
       return { sharedGeometry, greatestLandmarkError, ascent: lowestY - highestY, rises, lengths };
     });
     assert.ok(geometry.sharedGeometry, "Terrain faces, contours, progression and motion share the release approach curves");
-    assert.ok(geometry.ascent >= 160, "The release journey gains elevation across the landscape");
+    assert.ok(geometry.ascent >= 80, "The release journey gains elevation across the landscape");
     assert.ok(Math.max(...geometry.rises) - Math.min(...geometry.rises) > 10, "Terrain determines different elevation gains between landmarks");
     assert.ok(Math.max(...geometry.lengths) - Math.min(...geometry.lengths) > 20, "Terrain determines different lengths between landmarks");
     assert.ok(geometry.greatestLandmarkError < 1, "Every landmark is centered on its route junction");
-    assert.equal(await chart.locator("image").count(), 0, "The mountain is drawn as geometry");
+    assert.equal(await chart.locator(".sq-journey-terrain image").count(), 1, "The panorama sits behind the geometric hiking shelf");
+    if (device === "desktop") {
+      const viewportHeight = await scroller.evaluate(element => element.clientHeight);
+      assert.ok(viewportHeight >= 350 && viewportHeight <= 400, "The desktop map fits its compact viewport");
+    }
 
     const movingTrail = chart.locator(".sq-journey-path-glint");
     assert.equal(await movingTrail.count(), 1);

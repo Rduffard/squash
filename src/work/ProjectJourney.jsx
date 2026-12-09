@@ -111,7 +111,7 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, cur
 
   useEffect(() => {
     const scroller = scroll.current;
-    const active = scroller.querySelector(".sq-journey-stop[aria-pressed=true]");
+    const active = scroller.querySelector(".sq-journey-stop[aria-pressed=true] .sq-journey-point");
     if (active) {
       const { top, bottom, height } = active.getBoundingClientRect();
       const viewport = scroller.getBoundingClientRect();
@@ -146,7 +146,6 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, cur
           <h2 id={heading}><Mountain size={20} aria-hidden="true" />Project journey</h2>
           {current}
         </div>
-
       </header>
 
       {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll to explore the mountain. With a release selected, use Up to climb or Down to descend. Home jumps to the first release and End jumps to the last release.</span>}
