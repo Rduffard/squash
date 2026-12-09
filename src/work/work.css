@@ -67,8 +67,7 @@
 .wm-filters select { max-width: min(100%, 192px); }
 .wm-mobile-lane { display: none; }
 .wm-board {
-  display: grid;
-  grid-template-columns: repeat(var(--wm-lanes, 6), minmax(172px, 1fr));
+  display: flex;
   gap: 10px;
   block-size: var(--wm-board-height, clamp(260px, 64dvh, 700px));
   overflow-x: auto;
@@ -77,6 +76,8 @@
   scrollbar-color: var(--wm-muted) transparent;
 }
 .wm-lane {
+  flex: 1 0 var(--wm-column-width, 172px);
+  min-inline-size: 172px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
@@ -207,8 +208,7 @@
 
 @media (max-width: 760px) {
   .wm .wm-mobile-lane { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; color: var(--wm-muted); }
-  .wm-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 100%; scroll-snap-type: x mandatory; }
-  .wm-lane { scroll-snap-align: start; }
+  .wm-lane { flex-basis: var(--wm-column-width, 100%); }
   .wm-lane { min-height: 0; }
   .wm-lane[data-mobile-hidden=true] { display: none; }
   .wm-card { padding: 12px; }
@@ -243,7 +243,6 @@
 
 .wm-demo-options { max-height: 42vh; overflow-y: auto; min-width: 0; overflow-wrap: anywhere; }
 .wm-demo-options label { padding: 4px 6px; }
-.wm-board--qa { --wm-lanes: 7; }
 
 .wm--workspace { padding: 23px clamp(16px, 2.1vw, 34px) 14px; }
 .wm-page-head { display: flex; justify-content: space-between; align-items: end; gap: 14px; margin-bottom: 19px; min-width: 0; }
@@ -281,7 +280,7 @@
 .wm .wm-lane-head button { border-color: transparent; color: var(--wm-muted); }
 .wm-lane-empty { border-top: 1px dashed var(--wm-line); padding-block: 15px; }
 .wm-lane-body { scrollbar-width: thin; }
-.wm-ticket-card { position: relative; gap: 6px; padding: 9px; border-radius: 7px; min-height: 96px; background: var(--wm-panel); }
+.wm-ticket-card { position: relative; gap: 4px; padding: 7px; border-radius: 7px; background: var(--wm-panel); }
 .wm-ticket-card[data-selected=true], .wm tr[data-selected=true] { background: color-mix(in srgb,var(--wm-accent) 9%, var(--wm-panel)); }
 .wm-ticket-card[data-blocked=true] { box-shadow: inset 2px 0 var(--wm-warning); }
 .wm-ticket-card .wm-item-title { font-size: .84rem; line-height: 1.35; }
@@ -403,3 +402,23 @@
 }
 .wm-bulk-work section { margin-block: 8px; padding: 8px; border: 1px solid var(--wm-line); border-radius: 8px; }
 .wm-bulk-work section button { margin-inline-end: 8px; }
+
+.wm-board-controls { display: flex; align-items: flex-start; gap: 6px; margin-block: 0 8px; }
+.wm-column-controls { position: relative; flex: 1; min-width: 0; }
+.wm-column-controls summary { width: fit-content; cursor: pointer; padding: 7px; }
+.wm-column-controls > div {
+  position: absolute; z-index: 4; inset-inline-start: 0; display: grid; gap: 6px;
+  inline-size: min(480px, calc(100% + 72px)); max-block-size: min(55dvh, 420px);
+  overflow: auto; padding: 8px; background: var(--wm-panel); border: 1px solid var(--wm-line);
+  border-radius: 8px;
+}
+.wm-column-controls fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; border: 1px solid var(--wm-line); }
+.wm-column-controls fieldset label { display: inline-flex; align-items: center; gap: 5px; }
+.wm-column-controls input { accent-color: var(--wm-accent); }
+.wm-lane[data-resized=true] { flex-grow: 0; }
+.wm-lane[data-collapsed=true] { flex: 0 0 94px; min-inline-size: 0; }
+.wm-lane[data-collapsed=true] .wm-lane-head { flex-wrap: wrap; align-content: flex-start; }
+.wm-lane[hidden], .wm-lane-body[hidden] { display: none; }
+@media (pointer: coarse) {
+  .wm-board-controls :is(button, summary) { min-height: 44px; }
+}
