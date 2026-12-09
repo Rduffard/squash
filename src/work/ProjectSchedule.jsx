@@ -6,6 +6,7 @@ import "./projectSchedule.css";
 
 const emptyPlan = { sprints: [], assignments: {} };
 const closedSprintForm = { open: false, sprint: null, revision: null, reviewRequired: false };
+const unscheduledId = "unscheduled";
 const sprintTicketTypes = new Set(["task", "subtask", "bug"]);
 const dayLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeZone: "UTC" });
 const shortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -33,10 +34,11 @@ function SprintForm({ sprint, busy, save, close }) {
   return <form className="wm-schedule-form" onSubmit={event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    void save({ name: data.get("name").trim(), startDate: data.get("startDate"), endDate: data.get("endDate") });
+    void save({ name: data.get("name").trim(), goal: data.get("goal").trim() || null, startDate: data.get("startDate"), endDate: data.get("endDate") });
   }}>
     <h3>{sprint ? "Edit sprint" : "Add sprint"}</h3>
     <label>Sprint name<input name="name" defaultValue={sprint?.name} required minLength={2} maxLength={120} /></label>
+    <label>Sprint goal<textarea name="goal" defaultValue={sprint?.goal || ""} maxLength={500} rows={2} /></label>
     <label>Start date<input name="startDate" type="date" required value={startDate}
       onChange={event => setStartDate(event.target.value)} /></label>
     <label>End date<input name="endDate" type="date" required defaultValue={sprint?.endDate} min={startDate || undefined} /></label>
@@ -47,86 +49,143 @@ function SprintForm({ sprint, busy, save, close }) {
   </form>;
 }
 
+
+function SprintTickets({ members, destinations, edit, busy, open, startDrag, endDrag, assign, revision }) {
+  if (!members.length) return null;
+  return <ul className="wm-schedule-tickets">{members.map(item => <li key={item.id}
+    draggable={edit && !busy && destinations.length > 0} onDragStart={event => startDrag(event, item)} onDragEnd={endDrag}>
+    <TicketButton {...{ item, open }} />
+    {edit && destinations.length > 0 && <SprintMove {...{ item, destinations, busy, assign, revision }} />}
+  </li>)}</ul>;
+}
+
+function SprintMove({ item, destinations, busy, assign, revision }) {
+  const [draftRevision, setDraftRevision] = useState(revision);
+  return <form className="wm-sprint-move" onSubmit={async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const target = new FormData(form).get("destination");
+    if (!destinations.some(option => option.id === target)) return;
+    const result = await assign(item.id, target === unscheduledId ? null : target, draftRevision);
+    if (!result.ok) form.reset();
+  }}>
+    <select name="destination" aria-label={"Destination for " + itemLabel(item)} required defaultValue="choose"
+      disabled={busy} onChange={() => setDraftRevision(revision)}>
+      <option value="choose" disabled>Move to?</option>
+      {destinations.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+    </select>
+    <button type="submit" disabled={busy} aria-label={"Move " + itemLabel(item)}>Move</button>
+  </form>;
+}
+
 function Sprints({ plan, tickets, edit, busy, mutate, open }) {
-  const [selection, setSelection] = useState("");
   const [form, setForm] = useState(closedSprintForm);
-  const sprint = plan.sprints.find(entry => entry.id === selection) || plan.sprints[0];
-  const sprintNames = Object.fromEntries(plan.sprints.map(entry => [entry.id, entry.name]));
-  const members = sprint ? tickets.filter(ticket => plan.assignments[ticket.id] === sprint.id) : [];
-  const candidates = sprint ? tickets.filter(ticket => plan.assignments[ticket.id] !== sprint.id) : [];
+  const [drag, setDrag] = useState(null);
   const today = todayKey();
-  const ended = sprint && sprint.endDate < today;
-  const unfinished = members.filter(item => !item.complete);
-  const upcoming = ended ? plan.sprints.filter(entry => entry.id !== sprint.id && entry.startDate > sprint.endDate &&
-    entry.endDate >= today).sort((left, right) => left.startDate.localeCompare(right.startDate)) : [];
+  const active = plan.sprints.filter(sprint => sprint.startDate <= today && sprint.endDate >= today);
+  const upcoming = plan.sprints.filter(sprint => sprint.startDate > today);
+  const completed = plan.sprints.filter(sprint => sprint.endDate < today).reverse();
+  const unscheduled = tickets.filter(item => !plan.assignments[item.id]);
+  const unscheduledOption = { id: unscheduledId, name: "Unscheduled work" };
+
+  function destinationsFor(source) {
+    const future = [...active, ...upcoming].filter(sprint => sprint.id !== source?.id);
+    return source?.endDate < today
+      ? future.filter(sprint => sprint.startDate > source.endDate)
+      : source ? [unscheduledOption, ...future] : future;
+  }
+
+  function assign(id, target, revision) {
+    return mutate("/assignments/" + id, "PUT", { sprintId: target }, revision);
+  }
+
+  function startDrag(event, item) {
+    event.dataTransfer.setData("text/plain", itemLabel(item));
+    event.dataTransfer.effectAllowed = "move";
+    setDrag({ id: item.id, revision: plan.revision });
+  }
+
+  function dropTarget(target) {
+    const source = plan.sprints.find(sprint => sprint.id === plan.assignments[drag?.id]);
+    const valid = edit && !busy && drag && destinationsFor(source).some(option => option.id === target);
+    if (!valid) return {};
+    return {
+      className: "wm-schedule-panel wm-sprint-drop-target",
+      onDragOver(event) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+      },
+      onDrop(event) {
+        event.preventDefault();
+        setDrag(null);
+        void assign(drag.id, target === unscheduledId ? null : target, drag.revision);
+      },
+    };
+  }
 
   async function saveSprint(values) {
     const saved = await mutate(form.sprint ? "/" + form.sprint.id : "", form.sprint ? "PATCH" : "POST",
-      values, form.sprint ? form.revision : plan.revision);
+      values, form.revision);
     if (!saved.ok) {
       if (saved.conflict) setForm({ ...form, reviewRequired: true });
       return;
     }
-    if (saved.value?.id) setSelection(saved.value.id);
     setForm(closedSprintForm);
   }
 
-  return <div className="wm-schedule">
-    <p>Schedule work in timeboxed sprints. Moving a ticket between sprints leaves its parent and release scope in place.</p>
-    <div className="wm-actions">
-      {sprint && <label>Sprint <select value={sprint.id} onChange={event => {
-        setSelection(event.target.value);
-        setForm(closedSprintForm);
-      }}>
-        {plan.sprints.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-      </select></label>}
-      {edit && <button type="button" className="wm-primary" disabled={busy}
-        onClick={() => setForm({ ...closedSprintForm, open: true })}>Add sprint</button>}
-      {edit && sprint && <button type="button" disabled={busy}
-        onClick={() => setForm({ ...closedSprintForm, open: true, sprint, revision: plan.revision })}>Edit sprint</button>}
-    </div>
-    {edit && form.open && (form.reviewRequired ? <p role="status">Review the refreshed sprint before editing again.</p> :
-      <SprintForm key={form.sprint?.id || "new"} sprint={form.sprint}
-        busy={busy} save={saveSprint} close={() => setForm(closedSprintForm)} />)}
-    {!sprint ? <p>No sprints have been scheduled.</p> : <section className="wm-schedule-panel" aria-label={sprint.name}>
-      <h2>{sprint.name}</h2>
+  function renderSprint(sprint, ended) {
+    const members = tickets.filter(ticket => plan.assignments[ticket.id] === sprint.id);
+    const done = members.filter(ticket => ticket.complete);
+    const unfinished = members.filter(ticket => !ticket.complete);
+    const destinations = destinationsFor(sprint);
+    return <article key={sprint.id} className="wm-schedule-panel" aria-label={sprint.name} {...dropTarget(sprint.id)}>
+      <div className="wm-actions">
+        <h3>{sprint.name}</h3>
+        {edit && <button type="button" disabled={busy} aria-label={"Edit " + sprint.name}
+          onClick={() => setForm({ open: true, sprint, revision: plan.revision })}>Edit sprint</button>}
+      </div>
+      {edit && form.open && form.sprint?.id === sprint.id && renderForm()}
       <p><DateText date={sprint.startDate} /> to <DateText date={sprint.endDate} /></p>
-      {ended && members.length > 0 && <p>{unfinished.length ? `${unfinished.length} unfinished ${unfinished.length === 1 ? "ticket" : "tickets"} after sprint end.`
-        : "All sprint tickets are complete."}</p>}
-      <h3>Sprint tickets</h3>
-      {members.length ? <ul className="wm-schedule-tickets">{members.map(item => <li key={item.id}>
-        <TicketButton {...{ item, open }} />
-        {edit && <button type="button" disabled={busy} aria-label={"Remove " + itemLabel(item) + " from sprint"}
-          onClick={() => void mutate("/assignments/" + item.id, "PUT", { sprintId: null })}>Remove</button>}
-      </li>)}</ul> : <p>No tickets are assigned to this sprint.</p>}
-      {edit && unfinished.length > 0 && upcoming.length > 0 && <form key={sprint.id + "-carry"} className="wm-schedule-form"
-        onSubmit={event => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          void mutate("/assignments/" + data.get("carryTicket"), "PUT", { sprintId: data.get("destination") });
-        }}>
-        <label>Unfinished ticket<select name="carryTicket" aria-label="Unfinished ticket" required defaultValue="">
-          <option value="" disabled>Select an unfinished ticket</option>
-          {unfinished.map(item => <option value={item.id} key={item.id}>{itemLabel(item)}</option>)}
-        </select></label>
-        <label>Destination sprint<select name="destination" aria-label="Destination sprint" required defaultValue={upcoming[0].id}>
-          {upcoming.map(entry => <option value={entry.id} key={entry.id}>{entry.name}</option>)}
-        </select></label>
-        <button type="submit" disabled={busy}>Carry over ticket</button>
-      </form>}
-      {edit && candidates.length > 0 && <form key={sprint.id} className="wm-schedule-form" onSubmit={event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        void mutate("/assignments/" + data.get("ticket"), "PUT", { sprintId: sprint.id });
-      }}>
-        <label>Add or move ticket<select name="ticket" required defaultValue="">
-          <option value="" disabled>Choose a ticket</option>
-          {candidates.map(item => <option key={item.id} value={item.id}>{itemLabel(item)}
-            {plan.assignments[item.id] && " (" + sprintNames[plan.assignments[item.id]] + ")"}</option>)}
-        </select></label>
-        <button type="submit" className="wm-primary" disabled={busy}>Add to sprint</button>
-      </form>}
-    </section>}
+      {sprint.goal && <p className="wm-sprint-goal">{sprint.goal}</p>}
+      {members.length ? <>
+        <div className="wm-sprint-progress">
+          <span>{done.length} of {members.length} tickets complete</span>
+          <progress aria-label={sprint.name + " completion"} value={done.length} max={members.length} />
+        </div>
+        {ended && unfinished.length > 0 && <p>{unfinished.length} unfinished after sprint end.</p>}
+        <SprintTickets members={ended ? unfinished : members} {...{ destinations, busy, edit, open, startDrag, assign }}
+          endDrag={() => setDrag(null)} revision={plan.revision} />
+        {ended && done.length > 0 && <SprintTickets members={done} edit={false} open={open} />}
+      </> : <p>No tickets are assigned to this sprint.</p>}
+    </article>;
+  }
+
+  function renderForm() {
+    return form.reviewRequired ? <div className="wm-actions">
+      <p role="status">Review the refreshed sprint plan before editing again.</p>
+      <button type="button" onClick={() => setForm(closedSprintForm)}>Dismiss</button>
+    </div> : <SprintForm key={form.sprint?.id || "new"} sprint={form.sprint}
+      busy={busy} save={saveSprint} close={() => setForm(closedSprintForm)} />;
+  }
+
+  return <div className="wm-schedule">
+    {edit && <div className="wm-actions"><button type="button" className="wm-primary" disabled={busy}
+      onClick={() => setForm({ ...closedSprintForm, open: true, revision: plan.revision })}>Add sprint</button></div>}
+    {edit && form.open && !form.sprint && renderForm()}
+    {[
+      ["Active sprints", active, "No sprints are active today."],
+      ["Upcoming sprints", upcoming, "No upcoming sprints."],
+      ["Completed sprints", completed, "No sprints have ended."],
+    ].map(([label, sprints, empty]) => <section className="wm-sprint-group" key={label} aria-label={label}>
+      <h2>{label}</h2>
+      {sprints.length ? sprints.map(sprint => renderSprint(sprint, sprint.endDate < today)) : <p>{empty}</p>}
+    </section>)}
+    <section className="wm-schedule-panel" aria-label="Unscheduled work" {...dropTarget(unscheduledId)}>
+      <h2>Unscheduled work</h2>
+      {unscheduled.length ? <SprintTickets members={unscheduled} destinations={destinationsFor(null)}
+        {...{ busy, edit, open, startDrag, assign }} endDrag={() => setDrag(null)} revision={plan.revision} />
+        : <p>No unscheduled tickets.</p>}
+    </section>
   </div>;
 }
 

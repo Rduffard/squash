@@ -150,3 +150,46 @@
     padding: 0.65rem;
   }
 }
+
+.wm-sprint-group,
+.wm-sprint-progress {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.wm-sprint-progress progress {
+  width: min(100%, 18rem);
+  accent-color: var(--wm-accent, #f39143);
+}
+
+.wm-sprint-goal {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wm-schedule .wm-sprint-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.wm-sprint-move :is(button, select) {
+  min-height: 2.75rem;
+}
+
+.wm-schedule-tickets > li[draggable="true"] {
+  cursor: grab;
+}
+
+.wm-schedule .wm-sprint-drop-target {
+  outline: 2px dashed var(--wm-accent, #f39143);
+  outline-offset: -3px;
+}
+
+@media (max-width: 560px) {
+  .wm-schedule-tickets > li {
+    flex-direction: column;
+  }
+}
