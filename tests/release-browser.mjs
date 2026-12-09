@@ -960,7 +960,7 @@ try {
     assert.equal((await page.request.get(origin + "/squash/" + collection, { headers: auth })).status(), 404);
   }
   await page.goto(fixtureOverview + "/tickets/" + defect.number);
-  await settings.getByRole("heading", { name: "Work item #" + defect.number, exact: true }).waitFor();
+  await settings.getByRole("heading", { name: "Bug #" + defect.number, exact: true }).waitFor();
   assert.equal(page.url(), fixtureOverview + "/tickets/" + defect.number);
   await settings.getByRole("button", { name: "Close dialog", exact: true }).click();
   await page.getByRole("region", { name: "Engineering bugs", exact: true }).getByRole("button", { name: defect.title, exact: true }).waitFor();
@@ -1380,7 +1380,7 @@ try {
     await child.waitFor({ state: "hidden" });
     await tree.getByRole("button", { name: "Expand " + demoItems[0].title, exact: true }).click();
     await child.click();
-    const details = visitor.getByRole("dialog", { name: "Work item #" + publicBug.number, exact: true });
+    const details = visitor.getByRole("dialog", { name: "Bug #" + publicBug.number, exact: true });
     await details.getByText(publicBug.title, { exact: true }).waitFor();
     assert.equal(new URL(visitor.url()).searchParams.get("item"), String(publicBug.number));
     await visitor.reload();

@@ -1,3 +1,5 @@
+import { BugField } from "./BugTemplate.jsx";
+import { bugValue, useBugTemplate } from "./bugTemplate.js";
 import TicketGitHubEvidence from "./TicketGitHubEvidence.jsx";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Clipboard, Link2, X } from "lucide-react";
@@ -218,6 +220,15 @@ function ReleaseDetails({ release, detail, detailError, items, people, relatedLi
   </>;
 }
 
+function BugFieldSummary({ bugFields, displayed }) {
+  return bugFields.map(field => {
+    const value = bugValue(displayed, field.id);
+    return value != null && value !== "" && <section className="wm-ticket-copy" key={field.id}>
+      <h3>{field.label}</h3><p>{typeof value === "boolean" ? (value ? "Yes" : "No") : value}</p>
+    </section>;
+  });
+}
+
 export default function WorkEditor({ selection, model, api, root, ticketHref, recovered, taxonomy, projectArchived, onDraft, onUnavailable, onRecoveryDenied, onReportBug, onOpenRelated, onClose, onDismiss = onClose, onChanged }) {
   const { id } = selection;
   const baseline = useRef({ draft: draftFor(selection), labels: (selection.labels || []).join(", ") });
@@ -344,6 +355,8 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const otherScopeParent = others.find(item => item.id === draft.parentId && !scopeParents.includes(item));
   const plan = section === "plan" || (model.role !== "owner" && planningTypes.has(draft.type));
   const bug = draft.type === "bug";
+  const { template: bugTemplate, error: bugTemplateError } = useBugTemplate(api, root.slice(0, -5), bug, true);
+  const bugFields = bugTemplate?.fields.filter(field => field.visible) || [];
   const typeOptions = id ? types : selection.creationTypes || types;
   const linkedBugs = id ? others.filter(item => item.testingTaskId === id) : [];
   const dependents = id ? others.filter(item => item.prerequisiteIds.includes(id)) : [];
@@ -446,6 +459,15 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       if (!bug) {
         for (const key of ["severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "implementationRevision", "implementationEvidence"]) delete payload[key];
       }
+      if (bug && section !== "triage" && !scope && !plan) {
+        if (!bugTemplate) throw new Error(bugTemplateError || "The bug template is loading.");
+        for (const key of ["reproduction", "expected", "actual", "bugValues"]) delete payload[key];
+        const entries = bugFields.filter(field => Object.hasOwn(draft.bugValues || {}, field.id))
+          .map(field => [field.id, draft.bugValues[field.id]]);
+        if (bugTemplate.version === undefined) {
+          for (const [key, value] of entries) payload[key] = value ?? "";
+        } else if (entries.length) payload.bugValues = Object.fromEntries(entries);
+      }
       if (bug && !(current?.status === "in_progress" && draft.status === "review")) {
         delete payload.implementationRevision;
         delete payload.implementationEvidence;
@@ -453,7 +475,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       if (qaBug) {
         if (draft.status === selection.status) delete payload.status;
         for (const key of Object.keys(payload)) {
-          if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "actualMinutes", "creativeDiscipline"].includes(key)) delete payload[key];
+          if (!["version", "status", "title", "description", "priority", "severity", "reproduction", "expected", "actual", "testingTaskId", "reason", "actualMinutes", "creativeDiscipline", "bugValues"].includes(key)) delete payload[key];
         }
       }
       if (!planningTypes.has(draft.type) || model.canPlanRoadmap !== true) delete payload.roadmapOrder;
@@ -557,7 +579,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const canEditDependencies = !plan && !selection.scopeOnly && !readOnly && (!id || model.role === "owner");
   const prerequisiteOptions = others.filter(item => !item.archivedAt || draft.prerequisiteIds.includes(item.id));
 
-  return <WorkDialog title={id ? "Work item #" + selection.number : "Create work item"} subtitle={id ? displayed.title : undefined}
+  return <WorkDialog title={id ? (bug ? "Bug #" : "Work item #") + selection.number : bug ? "Report bug" : "Create work item"} subtitle={id ? displayed.title : undefined}
     onClose={dismiss} busy={busy} drawer>
     {id && <nav className="wm-tabs wm-dialog-tabs" aria-label="Item sections">
       {[...(selection.section === "triage" ? [["triage", "Triage"]] : []), ["details", "Details"],
@@ -589,10 +611,8 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           {parent && <div><dt>Parent</dt><dd>{relatedLink(parent)}</dd></div>}
           {sourceTask && <div><dt>Found in</dt><dd>{relatedLink(sourceTask)}</dd></div>}
         </dl>
-        {["description", "reproduction", "expected", "actual"].map((key, index) => displayed[key] &&
-          <section className="wm-ticket-copy" key={key}>
-            <h3>{["Description", "Reproduction steps", "Expected result", "Actual result"][index]}</h3><p>{displayed[key]}</p>
-          </section>)}
+        {displayed.description && <section className="wm-ticket-copy"><h3>Description</h3><p>{displayed.description}</p></section>}
+        <BugFieldSummary {...{ bugFields, displayed }} />
         {detail?.attachments.length > 0 && <section className="wm-ticket-copy"><h3>Evidence attachments</h3>
           {detail.attachments.map(attachment => <div className="wm-attachment" key={attachment.id}>
             <button type="button" disabled={busy} onClick={() => download(attachment)}>{attachment.name}</button>
@@ -735,12 +755,15 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
           </>}
           {["rejected", "deferred"].includes(draft.status) && current?.status !== draft.status &&
             <label className="wm-field-wide">Reason<textarea required maxLength={2000} value={draft.reason || ""} onChange={event => field("reason", event.target.value)} /></label>}
+          {bugTemplateError && <p className="wm-field-wide" role="alert">{bugTemplateError}</p>}
+          {bugFields.map(field => <BugField key={field.id} field={field}
+            value={Object.hasOwn(draft.bugValues || {}, field.id) ? draft.bugValues[field.id] : bugValue(displayed, field.id)}
+            submit={current?.status === "backlog" && draft.status === "ready"}
+            onChange={value => setDraft(previous => ({ ...previous, bugValues: { ...previous.bugValues, [field.id]: value } }))} />)}
           <DetailsGroup title="Defect details" open={!id || undefined}>
             <label>Severity<Select options={severity} placeholder="Unspecified" value={draft.severity || ""} onChange={event => field("severity", event.target.value || undefined)} /></label>
             <label>Found in testing task<Select options={optionMap(others.filter(item => item.discipline === "qa" && item.type !== "bug" && !item.archivedAt))}
               placeholder="No linked testing task" value={draft.testingTaskId || ""} onChange={event => field("testingTaskId", event.target.value || null)} /></label>
-            {[["reproduction", "Reproduction steps", 6000], ["expected", "Expected result", 4000], ["actual", "Actual result", 4000]].map(([key, title, max]) =>
-              <label className="wm-field-wide" key={key}>{title}<textarea rows={2} maxLength={max} value={draft[key] || ""} onChange={event => field(key, event.target.value)} /></label>)}
           </DetailsGroup>
         </>}
         {model.supportsReleasePlanning && draft.type === "release" && <DetailsGroup title="Release plan" open>
@@ -846,8 +869,7 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
             {bug && displayed.severity && <div><dt>Severity</dt><dd>{severity[displayed.severity]}</dd></div>}
           </dl>
           <section className="wm-ticket-copy"><h3>Description</h3><p>{displayed.description || "No description."}</p></section>
-          {bug && [["reproduction", "Reproduction steps"], ["expected", "Expected result"], ["actual", "Actual result"]].map(([key, label]) =>
-            displayed[key] && <section className="wm-ticket-copy" key={key}><h3>{label}</h3><p>{displayed[key]}</p></section>)}
+          {bug && <BugFieldSummary {...{ bugFields, displayed }} />}
           {displayed.criteria?.length > 0 && <section className="wm-ticket-copy"><h3>Acceptance criteria</h3>
             <ul>{displayed.criteria.map((criterion, index) => <li key={index}>
               <span className="wm-ticket-criterion-state">{criterion.done ? "Complete" : "Open"}</span> {criterion.text}

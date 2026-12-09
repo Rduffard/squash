@@ -74,7 +74,7 @@ function PublishedTicket({ item, items, onClose, open }) {
     event.currentTarget.closest("dialog")?.querySelector("header button")?.focus();
     open(related);
   }
-  return <WorkDialog title={"Work item #" + item.number} subtitle={item.title} onClose={onClose} drawer>
+  return <WorkDialog title={(item.type === "bug" ? "Bug #" : "Work item #") + item.number} subtitle={item.title} onClose={onClose} drawer>
     <div className="sq-published-ticket">
       <dl>
         <div><dt>Type</dt><dd><TicketType item={item} /></dd></div>
