@@ -190,10 +190,12 @@ export default function ProjectDialog({ api, onClose, onCreated, onUpdated, onCh
       }} />}
   </>;
 
-  return inline ? <section className="sq-project-settings">
-    <header><h1>{title}</h1><p>{project.name}</p></header>
-    {content}
-  </section> : <div className="wm sq-project-dialog"><WorkDialog title={title} onClose={onClose}>
+  return inline ? <>
+    <header className="wm-page-head">
+      <div><p className="wm-breadcrumb">{project.name}</p><h1>{title}</h1></div>
+    </header>
+    <section className="sq-project-settings" aria-label={title}>{content}</section>
+  </> : <div className="wm sq-project-dialog"><WorkDialog title={title} onClose={onClose}>
     {content}
   </WorkDialog></div>;
 }

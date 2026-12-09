@@ -19,7 +19,7 @@ function bearer(actor) {
   return jwt + "." + createHmac("sha256", "workshop-only-synthetic-squash-signing-key").update(jwt).digest("base64url");
 }
 
-test("Management separates blockers, waiting, and QA handoffs and preserves versioned dependency rules",
+test("Overview separates blockers, waiting, and QA handoffs and preserves versioned dependency rules",
   { skip: !target, timeout: 90_000 }, async t => {
     assert.match(target, /^http:\/\/127\.0\.0\.1:\d+$/);
     async function api(method, path, data, status = 200, actor = 1) {
@@ -61,7 +61,7 @@ test("Management separates blockers, waiting, and QA handoffs and preserves vers
       createRoot(document.getElementById("root")).render(createElement(WorkManagement, {
         api: workApi(location.origin, ${JSON.stringify(bearer(1))}),
         initialProjectId: ${JSON.stringify(project._id)},
-        initialView: new URLSearchParams(location.search).get("view") || "management",
+        initialView: new URLSearchParams(location.search).get("view") || "overview",
       }));
     `;
     const fixtureEntry = resolve("dependency-fixture.jsx");
@@ -99,7 +99,7 @@ test("Management separates blockers, waiting, and QA handoffs and preserves vers
       return route.fulfill({ contentType, body: await readFile(join(dist, url.pathname)) });
     });
     await page.goto(origin);
-    const blockers = page.getByRole("region", { name: "Blockers", exact: true });
+    const blockers = page.getByRole("region", { name: "Blockers requiring attention", exact: true });
     const waitingQueue = page.getByRole("region", { name: "Waiting on prerequisites", exact: true });
     const openBlocked = blockers.getByRole("button", { name: new RegExp(blocker.title) });
     await openBlocked.waitFor();
@@ -125,7 +125,7 @@ test("Management separates blockers, waiting, and QA handoffs and preserves vers
     await dialog.getByLabel(new RegExp(gate.title)).uncheck();
     await dialog.getByRole("combobox", { name: "Status" }).selectOption("ready");
     await dialog.getByRole("button", { name: "Save changes" }).click();
-    await blockers.getByText("No work is blocked.").waitFor();
+    await blockers.getByText("No tickets are blocked.").waitFor();
     assert.deepEqual((await find(blocker)).prerequisiteIds, []);
 
     await patch(gate, { status: "done" });

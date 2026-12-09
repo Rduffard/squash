@@ -114,7 +114,7 @@ export default function WorkspaceLayout({ children, navigation, accountControls,
         }} />
       <span className="sq-sr-only" id={sidebarId + "-size"}>{sidebarWidth} pixels. Use the left and right arrows to resize.</span>
     </aside>
-    <main id="squash-main" className="sq-main" aria-label={mainLabel} inert={mobileOpen || undefined}>
+    <main id="squash-main" className="sq-main" tabIndex={-1} aria-label={mainLabel} inert={mobileOpen || undefined}>
       {collapsed && <button ref={desktopExpand} className="sq-icon-button sq-desktop-expand" type="button" title="Expand navigation"
         aria-label="Expand navigation" aria-controls={sidebarId} onClick={toggleDesktop}><PanelLeftOpen size={19} /></button>}
       {children}

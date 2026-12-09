@@ -18,6 +18,7 @@
 
 .sq-layout .sq-explorer :focus-visible { outline-color: var(--sq-orange); outline-offset: -2px; }
 .sq-main { min-width: 0; position: relative; }
+.sq-main:focus-visible { outline-offset: -2px; }
 .sq-skip, .sq-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sq-skip:focus { z-index: 30; inset: 8px auto auto 12px; width: auto; height: auto; clip-path: none; padding: 8px; background: var(--sq-rail); color: white; }
 .sq-mobile-header, .sq-explorer .sq-mobile-close.sq-icon-button, .sq-mobile-scrim { display: none; }
@@ -94,6 +95,8 @@
 
 @media (max-width: 800px) {
   .sq-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  html:has(.sq-layout .sq-app-nav) { scroll-padding-block-start: 60px; }
+  .sq-skip:focus { position: fixed; }
   .sq-mobile-header { z-index: 3; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 10px; background: var(--sq-rail); color: var(--sq-rail-ink); }
   .sq-layout:has(.sq-app-nav) .sq-mobile-header { position: sticky; top: 0; }
   body:has(.sq-layout[data-mobile-open=true]) { overflow: hidden; }

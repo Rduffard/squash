@@ -245,11 +245,12 @@
 .wm-demo-options label { padding: 4px 6px; }
 
 .wm--workspace { padding: 23px clamp(16px, 2.1vw, 34px) 14px; }
-.wm-page-head { display: flex; justify-content: space-between; align-items: end; gap: 14px; margin-bottom: 19px; min-width: 0; }
+.wm-page-head { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 19px; min-width: 0; }
 .wm-page-head > div:first-child { min-width: 0; }
 .wm-page-head h1 { font-size: clamp(1.5rem, 3vw, 2.14rem); line-height: 1.12; letter-spacing: -.055em; margin-top: 7px; overflow-wrap: anywhere; }
-.wm-page-head .wm-actions { flex: none; justify-content: end; }
+.wm-page-head .wm-actions { max-width: 100%; margin-inline-start: auto; justify-content: end; }
 .wm-breadcrumb { display: flex; align-items: center; gap: 7px; color: var(--wm-muted); font-size: .75rem; line-height: 1.35; min-width: 0; }
+.wm-breadcrumb { overflow-wrap: anywhere; }
 .wm-breadcrumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wm-breadcrumb svg { flex: none; color: var(--wm-accent); }
 .wm .wm-icon-action { display: inline-grid; place-items: center; width: 36px; padding: 4px; }
@@ -315,6 +316,7 @@
 
 .wm-list { border: 1px solid var(--wm-line); border-radius: 8px; background: var(--wm-panel); overflow: hidden; }
 .wm-table-scroll { overflow: auto; max-width: 100%; scrollbar-width: thin; }
+.wm-table-scroll:focus-visible { outline: 2px solid var(--wm-accent); outline-offset: -2px; }
 .wm-table { border-collapse: collapse; min-width: 820px; width: 100%; text-align: start; }
 .wm-table :is(th,td) { padding: 8px 9px; border-bottom: 1px solid var(--wm-line); text-align: start; }
 .wm-table th { font-size: .68rem; font-weight: 700; color: var(--wm-muted); background: var(--wm-raised); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
@@ -340,11 +342,6 @@
   .wm-ticket-card .wm-item-title { min-height: 44px; }
   .wm-ticket-card .wm-card-top { padding-right: 30px; }
   .wm-card-menu summary { width: 32px; height: 32px; }
-}
-
-@media (max-width: 390px) {
-  .wm-page-head { flex-wrap: wrap; }
-  .wm-page-head .wm-actions { margin-left: auto; }
 }
 
 .wm .wm-retained { padding: 9px 11px; border: 1px solid var(--wm-line); background: var(--wm-raised); border-radius: 7px; margin-bottom: 12px; }

@@ -8,9 +8,8 @@
   border: 1px solid var(--wm-line);
   border-radius: 12px;
 }
-.sq-project-settings > header { display: grid; gap: 3px; margin-bottom: 12px; overflow-wrap: anywhere; }
-.sq-project-settings > header p { color: var(--wm-muted); }
 .sq-project-settings > .wm-form { padding-inline: 0; }
+.sq-project-settings .wm-tabs { flex-wrap: wrap; gap: 4px 12px; }
 .sq-project-slug { display: grid; gap: 3px; color: var(--wm-muted); overflow-wrap: anywhere; }
 .sq-project-appearance { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .sq-project-appearance-preview {

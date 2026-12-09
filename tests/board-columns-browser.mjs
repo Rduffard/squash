@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import test from "node:test";
@@ -45,8 +45,10 @@ test("Engineering and QA boards keep column preferences and scrolling independen
     }),
   ];
   const writes = [];
+  const scope = fixture("engineering", "Scoped release", "in_progress", 301,
+    { type: "release", releaseVersion: "1.0", progress: { done: 1, total: 2 } });
 
-  async function open(touch = false) {
+  async function open(touch = false, walkthrough = false) {
     const context = await browser.newContext({ viewport: touch ? { width: 390, height: 844 } : { width: 1050, height: 800 },
       hasTouch: touch, isMobile: touch });
     const page = await context.newPage();
@@ -55,9 +57,18 @@ test("Engineering and QA boards keep column preferences and scrolling independen
       const path = new URL(route.request().url()).pathname;
       if (path === "/auth/session") return route.fulfill({ json: { user: { _id: actorId, name: "Fixture reviewer" }, token: "local-fixture" } });
       if (path === "/squash/projects") return route.fulfill({ json: [project] });
-      if (path === workPath) return route.fulfill({ json: { items: tickets, people: [], actorId, role: "owner" } });
+      if (path.endsWith("/work-taxonomy")) return route.fulfill({ json: { disciplines: ["Writing"], tags: ["POLISH"] } });
+      if (path.endsWith("/saved-queries")) return route.fulfill({ json: { items: [], nextOffset: null } });
+      if (path === workPath.replace(/work$/, "sprints")) return route.fulfill({ json: { sprints: [], assignments: {}, revision: 1 } });
+      if (path === workPath) {
+        const complete = new URL(page.url()).searchParams.has("complete");
+        const items = walkthrough ? [...tickets, scope] : tickets;
+        return route.fulfill({ json: { items: complete ? [{ ...scope, status: "done", complete: true,
+          progress: { done: 5, total: 5 } }] : items, people: [], actorId, role: "owner", canAddMembers: true,
+          supportsSprintPlanning: true, progress: { done: complete ? 5 : 2, total: 5 } } });
+      }
       if (path.startsWith(workPath + "/")) {
-        const ticket = tickets.find(item => item.id === path.split("/").at(-1));
+        const ticket = [...tickets, scope].find(item => item.id === path.split("/").at(-1));
         if (ticket && route.request().method() === "PATCH") {
           const { status } = route.request().postDataJSON();
           writes.push({ id: ticket.id, status });
@@ -77,6 +88,78 @@ test("Engineering and QA boards keep column preferences and scrolling independen
 
   const page = await open();
   const touchPage = await open(true);
+  await t.test("project workspaces preserve keyboard navigation and fit wide and narrow layouts", async () => {
+    const evidence = process.env.SQUASH_RESPONSIVE_EVIDENCE;
+    if (evidence) await mkdir(evidence, { recursive: true });
+    for (const screen of ["desktop", "mobile"]) {
+      const tab = await open(screen === "mobile", true);
+      await tab.goto(origin + projectPath);
+      await tab.getByRole("heading", { name: project.name, exact: true }).waitFor();
+      await tab.keyboard.press("Tab");
+      assert.equal(await tab.evaluate(() => document.activeElement.textContent), "Skip to content");
+      await tab.keyboard.press("Enter");
+      assert.equal(await tab.evaluate(() => document.activeElement.id), "squash-main");
+      assert.equal(await tab.getByRole("link", { name: "Management", exact: true }).count(), 0);
+      for (const [heading, ticket] of [
+        ["Blockers requiring attention", "Manually blocked"],
+        ["Waiting on prerequisites", "Waiting on another ticket"],
+        ["Awaiting QA", "Engineering waiting for QA"],
+      ]) {
+        await tab.getByRole("region", { name: heading, exact: true }).getByText(ticket, { exact: true }).first().waitFor();
+      }
+      assert.match(await tab.getByRole("button", { name: /Outstanding work units/ }).innerText(), /^3\b/);
+      await tab.getByRole("button", { name: /Blocked tickets/ }).press("Enter");
+      assert.equal(await tab.evaluate(() => document.activeElement.id), "squash-project-blockers");
+      await tab.getByText("1 of 2 work units verified", { exact: true }).waitFor();
+      await tab.getByRole("button", { name: "Release details", exact: true }).press("Enter");
+      await tab.getByRole("dialog").waitFor();
+      if (evidence) await tab.screenshot({ path: join(evidence, screen + "-release-details.png") });
+      await tab.keyboard.press("Escape");
+      await tab.getByRole("dialog").waitFor({ state: "hidden" });
+      await tab.goto(origin + projectPath);
+      await tab.getByRole("heading", { name: project.name, exact: true }).waitFor();
+      if (evidence) await tab.screenshot({ path: join(evidence, screen + "-overview.png") });
+      const destinations = [
+        ["Work Tree", "/tree", "Work Tree"],
+        ["Engineering work list", "/engineering/list", "Engineering work"],
+        ["QA work list", "/qa/list", "QA work"],
+        ["Bug triage", "/engineering/bugs?queue=triage", "Bugs"],
+        ["Project Settings", "/settings", "Project settings"],
+      ];
+      for (const [link, suffix, heading] of destinations) {
+        await tab.getByRole("navigation", { name: "Project workspaces" }).getByRole("link", { name: link, exact: true }).press("Enter");
+        await tab.waitForURL(url => url.pathname + url.search === projectPath + suffix);
+        await tab.getByRole("heading", { level: 1, name: heading, exact: true }).waitFor();
+        if (suffix === "/settings") {
+          await tab.getByRole("button", { name: "Work classifications" }).press("Enter");
+          await tab.getByLabel("Creative disciplines").waitFor();
+        }
+        if (suffix === "/engineering/list") {
+          const filter = tab.getByRole("button", { name: "Filters", exact: true });
+          if (await filter.isVisible()) await filter.press("Enter");
+          await tab.getByLabel("Filter by tag").waitFor();
+          await tab.getByLabel("Saved queries").waitFor();
+          const table = tab.getByRole("region", { name: /table/i }).first();
+          await table.focus();
+          assert.equal(await table.evaluate(node => getComputedStyle(node).outlineWidth), "2px");
+        }
+        if (evidence) await tab.screenshot({ path: join(evidence, screen + "-" + heading.toLowerCase().replaceAll(" ", "-") + ".png") });
+        assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen + " " + heading);
+        await tab.goto(origin + projectPath);
+      }
+      for (const [suffix, control] of [["/calendar", "Next month"], ["/sprints", "Add sprint"]]) {
+        await tab.goto(origin + projectPath + suffix);
+        await tab.getByRole("button", { name: control, exact: true }).press("Enter");
+        assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen + " " + suffix);
+        if (evidence) await tab.screenshot({ path: join(evidence, screen + suffix.replace("/", "-") + ".png") });
+      }
+      await tab.goto(origin + projectPath + "?complete=1");
+      await tab.getByText("All tracked work is verified. Work Tree is open for future planning.", { exact: true }).waitFor();
+      await tab.getByRole("navigation", { name: "Project workspaces" }).getByRole("link", { name: "Work Tree" }).press("Enter");
+      await tab.getByRole("heading", { name: "Work Tree", exact: true }).waitFor();
+      await tab.context().close();
+    }
+  });
   for (const discipline of ["engineering", "qa"]) {
     const path = origin + projectPath + "/" + discipline + "/board";
     await page.goto(path);
