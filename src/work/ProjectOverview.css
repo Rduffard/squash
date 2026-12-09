@@ -93,15 +93,7 @@
 
 .sq-journey-heading h2 svg { flex: none; color: var(--sq-trail-light); }
 
-.sq-journey-current {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, auto));
-  gap: 4px 20px;
-  margin: 0;
-  max-width: 650px;
-}
-
-.sq-journey-current > div { min-width: 0; }
+.sq-journey-current { margin: 0; max-width: min(100%, 650px); }
 .sq-journey-current dt { color: var(--sq-trail-muted); font-size: .74rem; font-weight: 620; }
 .sq-journey-current dd { margin: 2px 0 0; display: grid; justify-items: start; }
 .sq-journey-current dd > span { font-size: .78rem; color: var(--sq-trail-muted); }
@@ -475,7 +467,6 @@
   .sq-project-overview { gap: 16px; }
   .sq-journey-header { padding: 9px 13px; }
   .sq-journey-heading { gap: 6px; }
-  .sq-journey-current { width: 100%; gap: 4px 12px; }
   .wm .sq-journey-current button { font-size: .84rem; }
   .sq-journey-footer { padding-inline: 13px; }
   .sq-journey-key { flex-basis: 100%; padding-block: 4px; gap: 5px 10px; }
