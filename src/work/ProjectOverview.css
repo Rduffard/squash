@@ -504,6 +504,7 @@
   .sq-journey-header { padding: 9px 13px; }
   .sq-journey-heading { gap: 5px 6px; }
   .sq-journey-views { order: 1; }
+  .sq-journey-release-select { max-width: 39%; }
   .wm .sq-journey-current button { font-size: .84rem; }
   .sq-journey-footer { padding-inline: 13px; }
   .sq-journey-key { flex-basis: 100%; padding-block: 4px; gap: 5px 10px; }

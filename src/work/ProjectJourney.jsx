@@ -142,9 +142,13 @@ export default function ProjectJourney({
     if (active) {
       const { top, bottom, height } = active.getBoundingClientRect();
       const viewport = scroller.getBoundingClientRect();
-      if (top < viewport.top + 32 || bottom > viewport.bottom - 32) {
-        scroller.scrollTop += top + height / 2 - (viewport.top + viewport.height / 2);
-      }
+      const above = top - (viewport.top + 8);
+      const below = bottom - (viewport.bottom - 8);
+      const offset = above < 0 ? above : Math.max(0, below);
+      // Center a distant stop, and keep the surrounding artwork in view for a small adjustment.
+      scroller.scrollTop += Math.abs(offset) > viewport.height / 3
+        ? top + height / 2 - (viewport.top + viewport.height / 2)
+        : offset;
     }
   }, [scopeKey, selected?.id, selectedY, terrain.height]);
 

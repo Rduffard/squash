@@ -115,6 +115,7 @@ async function assertScene(page, entries, kind, context) {
       extent: scroller.scrollHeight,
       fitted: scroller.scrollWidth <= scroller.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1,
       selected: titles[selectedIndex],
+      current: markers.filter(marker => marker.dataset.current === "true").map(marker => marker.querySelector("strong").textContent),
       gold: chart.querySelectorAll(".sq-journey-path-glint").length,
     };
   });
@@ -127,6 +128,7 @@ async function assertScene(page, entries, kind, context) {
   if (entries.length === 50) assert.ok(metrics.extent > metrics.height * 2, context + " tall journey is internally scrollable");
   if (entries.length) assert.ok(titles.includes(metrics.selected) && metrics.selectedVisible, context + " selected landmark is visible");
   const current = entries.findIndex(item => item.status === "in_progress");
+  assert.deepEqual(metrics.current, current >= 0 ? [titles[current]] : [], context + " only underway work is current");
   assert.equal(metrics.gold, current >= 0 && current < entries.length - 1 ? 1 : 0, context + " outgoing gold");
   return metrics.selected;
 }
@@ -179,6 +181,12 @@ export async function verifyRoadmapCounts({ browser, page, mobile, landscapePath
         await assertScene(view, [scope], "release", viewport + "px release for milestone matrix");
         await milestones.click();
         await journey.getByText("No milestones in this release", { exact: true }).waitFor();
+        const queued = makeStops(5, "milestone", scope.id).map(item => ({
+          ...item, status: "backlog", complete: false, progress: { done: 0, total: 1 },
+        }));
+        assert.equal(await present(queued, "milestone", "next milestone is upcoming", [scope]), queued[0].title);
+        assert.ok(await journey.locator(".sq-journey-scroll").evaluate(scroller => scroller.scrollTop <= 24),
+          "A short milestone view keeps the panorama in frame when revealing the next stop");
         for (const count of counts) await present(makeStops(count, "milestone", scope.id), "milestone", count + " milestones", [scope]);
         if (evidence) {
           await journey.locator(".sq-journey-hero").screenshot({ path: resolve(evidence, viewport + "-50-milestones.png") });

@@ -267,7 +267,7 @@ function OverviewJourney({ releaseTargets, targetDetails, releases, items, edit,
     ? targets.find(item => item.id === milestoneId) || defaultLandmark(targets, plan)
     : release;
   const selectedDetail = selected && targetDetails.get(selected.id);
-  const currentIds = new Set(plan.items.map(item => item.id));
+  const currentIds = new Set(plan.currentId ? plan.items.map(item => item.id) : []);
 
   function selectRelease(id) {
     setReleaseId(id);
