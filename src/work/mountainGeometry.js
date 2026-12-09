@@ -65,11 +65,14 @@ export function surveyMountain(releases, width) {
       face: shelf(edge, points, [8, 15, 8, 8]),
     };
   });
-  const landmarks = releases.map((item, index) => ({
-    ...ridges[index].end,
-    item,
-    labelSide: ridges[index].end.x > width * .46 && index !== 9 && index !== 12 ? "left" : "right",
-  }));
+  const landmarks = releases.map((item, index) => {
+    const { end } = ridges[index];
+    // On wide maps the label at the western switchback clears its incoming trail.
+    const labelOnLeft = end.x > width * .46
+      ? index !== 9 && index !== 12
+      : index === 6 && width >= 800;
+    return { ...end, item, labelSide: labelOnLeft ? "left" : "right" };
+  });
 
   return { height, landmarks, ridges, shift, stretch };
 }
