@@ -968,7 +968,9 @@ try {
   const table = page.getByRole("table");
   const testingRow = table.getByRole("row").filter({ hasText: testingTask.title });
   await testingRow.waitFor();
-  assert.equal(await table.getByRole("columnheader").count(), 8);
+  assert.deepEqual(await table.getByRole("columnheader").allTextContents(), [
+    "Selection", "Ticket", "Title", "Status", "Type", "Priority", "Assignee", "Readiness", "Parent",
+  ]);
   assert.equal(await table.getByRole("row").count(), 2);
   await page.getByRole("button", { name: "Board", exact: true }).click();
   await page.getByLabel("Kanban board", { exact: true }).waitFor();
