@@ -141,17 +141,53 @@ function hierarchyGroups(visible, all, items) {
   return workTreeGroups(all.filter(item => included.has(item.id)));
 }
 
-function PlanningTree({ visible, all, items, edit, create, publicPreview, canCreatePlanning, canEdit, canEditScope, filtered }) {
-  const [collapsed, setCollapsed] = useState(() => new Set());
-  const [filteredCollapsed, setFilteredCollapsed] = useState(() => new Set());
-  const [closed, setClosed] = filtered ? [filteredCollapsed, setFilteredCollapsed] : [collapsed, setCollapsed];
+function readTreePreferences(key) {
+  try {
+    const saved = key ? JSON.parse(localStorage.getItem(key)) : null;
+    return {
+      density: saved?.density === "compact" ? "compact" : "comfortable",
+      collapseCompleted: saved?.collapseCompleted === true,
+      overrides: Object.fromEntries(Object.entries(saved?.overrides || {}).filter(([, value]) => typeof value === "boolean")),
+    };
+  } catch {
+    return { density: "comfortable", collapseCompleted: false, overrides: {} };
+  }
+}
+
+function PlanningTree({ visible, all, items, edit, create, publicPreview, canCreatePlanning, canEdit, canEditScope, filtered, treeStorageKey, linkedId }) {
+  const [preferences, setPreferences] = useState(() => readTreePreferences(treeStorageKey));
+  const [filteredOverrides, setFilteredOverrides] = useState({});
+  const linked = items.get(linkedId);
+  const linkedParents = new Set(linked ? ancestors(linked, items).map(parent => parent.id) : []);
+
+  function savePreferences(changes) {
+    const next = { ...preferences, ...changes };
+    setPreferences(next);
+    if (!treeStorageKey) return;
+    try {
+      localStorage.setItem(treeStorageKey, JSON.stringify(next));
+    } catch {
+      // Storage may be unavailable. Keep preferences for the current view.
+    }
+  }
+
+  function setExpansion(overrides) {
+    if (filtered) setFilteredOverrides(overrides);
+    else savePreferences({ overrides });
+  }
+
+  const overrides = filtered ? filteredOverrides : preferences.overrides;
   const id = useId();
   const groups = hierarchyGroups(visible, all, items);
   const activeParents = new Set();
   const blockedCounts = new Map();
+  const incompleteBranches = new Set();
   for (const item of all) {
     if (item.archivedAt) continue;
     if (item.parentId) activeParents.add(item.parentId);
+    if (!item.complete) {
+      for (const parent of ancestors(item, items)) incompleteBranches.add(parent.id);
+    }
     if (isBlocked(item)) {
       for (const parent of ancestors(item, items)) blockedCounts.set(parent.id, (blockedCounts.get(parent.id) || 0) + 1);
     }
@@ -161,22 +197,19 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
     return <ul className="wm-structure-list" role="list" id={parentId ? id + parentId : undefined} data-deep={depth > 6}>
       {(groups.get(parentId) || []).map(item => {
         const children = groups.has(item.id);
-        const open = !closed.has(item.id);
+        const autoClosed = !filtered && preferences.collapseCompleted && item.complete && !incompleteBranches.has(item.id);
+        const open = linkedParents.has(item.id) || (overrides[item.id] ?? !autoClosed);
         const Caret = open ? ChevronDown : ChevronRight;
         const blockedCount = blockedCounts.get(item.id) || 0;
         const preferredChild = childTypes[item.type];
         const childType = !canCreatePlanning && planningTypes.has(preferredChild) ? "task" : preferredChild;
         const canAddChild = create && childType && !item.archivedAt;
         const rollup = activeParents.has(item.id) || planningTypes.has(item.type);
+        const showsStatus = !planningTypes.has(item.type) || publicPreview;
         return <li key={item.id}>
-          <div className="wm-tree-row" data-type={item.type} data-planning={planningTypes.has(item.type)} data-branch={children}>
+          <div className="wm-tree-row" data-type={item.type} data-planning={planningTypes.has(item.type)} data-complete={!publicPreview && Boolean(item.complete)} style={{ "--tree-depth": Math.min(depth, 6) }}>
             {children && <button type="button" className="wm-structure-icon wm-tree-toggle" aria-label={(open ? "Collapse " : "Expand ") + item.title}
-              aria-expanded={open} aria-controls={open ? id + item.id : undefined} onClick={() => setClosed(previous => {
-                const next = new Set(previous);
-                if (next.has(item.id)) next.delete(item.id);
-                else next.add(item.id);
-                return next;
-              })}><Caret size={15} aria-hidden="true" /></button>}
+              aria-expanded={open} aria-controls={open ? id + item.id : undefined} onClick={() => setExpansion({ ...overrides, [item.id]: !open })}><Caret size={15} aria-hidden="true" /></button>}
             <TicketIdentity {...{ item, edit }}>
               {!publicPreview && !planningTypes.has(item.type) && <span>{disciplines[item.discipline] || disciplines.engineering}</span>}
               {depth > 6 && <TicketLink item={items.get(parentId)} edit={edit} detail="Open parent" />}
@@ -186,8 +219,8 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
               {blockedCount > 0 && <span className="wm-tree-blocked">{blockedCount} blocked {blockedCount === 1 ? "ticket" : "tickets"}</span>}
             </TicketIdentity>
             <div className="wm-tree-state">
-              {(!rollup || publicPreview) && <TicketStatus item={item} />}
-              {!publicPreview && !item.releaseVersion && <DependencyState {...{ item, items, edit }} showsStatus={!rollup} />}
+              {showsStatus && <TicketStatus item={item} />}
+              {!publicPreview && (!item.releaseVersion || item.complete) && <DependencyState {...{ item, items, edit }} showsStatus={showsStatus} />}
               {item.releaseVersion && <div className="wm-structure-readiness">
                 <span>{item.releaseReady ? "Ready to deliver" : "Readiness pending"}</span>
                 <span>{item.releaseDelivery ? <>Delivered <DueDate date={item.releaseDelivery.at.slice(0, 10)} /></> : "Delivery not recorded"}</span>
@@ -200,7 +233,7 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
                 aria-label={"Edit plan for " + itemLabel(item)} onClick={() => edit(item, "plan")}>Edit plan</button>}
             </div>
             {rollup && <div className="wm-tree-rollup">
-              {item.progress.total ? <>
+              {item.progress?.total ? <>
                 <progress aria-label={item.title + " progress"} max={item.progress.total} value={item.progress.done} />
                 <span>{item.progress.done} / {item.progress.total} {publicPreview ? "marked done" : "complete"}</span>
               </> : <span>No scoped work</span>}
@@ -216,13 +249,17 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
   }
 
   const expandable = [...groups.keys()].filter(Boolean);
-  return <section className="wm-structure wm-tree" aria-label="Work tree">
+  function setAllOpen(open) {
+    setExpansion(Object.fromEntries(expandable.map(itemId => [itemId, open])));
+  }
+
+  return <section className="wm-structure wm-tree" aria-label="Work tree" data-density={preferences.density}>
     <header className="wm-structure-head">
       <h2>Project hierarchy <span>{visible.length}</span></h2>
       <div className="wm-actions">
         {expandable.length > 0 && <>
-          <button type="button" onClick={() => setClosed(new Set())}>Expand all</button>
-          <button type="button" onClick={() => setClosed(new Set(expandable))}>Collapse all</button>
+          <button type="button" onClick={() => setAllOpen(true)}>Expand all</button>
+          <button type="button" onClick={() => setAllOpen(false)}>Collapse all</button>
         </>}
         {canCreatePlanning && create && <>
           <button type="button" onClick={() => create({ type: "release" })}>Add release</button>
@@ -231,10 +268,21 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
         </>}
       </div>
     </header>
+    {!publicPreview && <div className="wm-tree-preferences">
+      <label>Row density <select value={preferences.density} onChange={event => savePreferences({ density: event.target.value })}>
+        <option value="comfortable">Comfortable</option>
+        <option value="compact">Compact</option>
+      </select></label>
+      <label><input type="checkbox" checked={preferences.collapseCompleted}
+        onChange={event => savePreferences({
+          collapseCompleted: event.target.checked,
+          overrides: Object.fromEntries(Object.entries(preferences.overrides).filter(([, open]) => !open)),
+        })} /> Collapse completed branches</label>
+    </div>}
     {groups.size ? branch(null) : <p className="wm-empty">{filtered ? "No work items match these filters." : "Your project hierarchy is empty."}</p>}
   </section>;
 }
 
 export function ProjectHierarchy({ variant, ...props }) {
-  return variant === "backlog" ? <PriorityBacklog {...props} /> : <PlanningTree {...props} />;
+  return variant === "backlog" ? <PriorityBacklog {...props} /> : <PlanningTree key={props.treeStorageKey} {...props} />;
 }

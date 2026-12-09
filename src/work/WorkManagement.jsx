@@ -334,6 +334,7 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
         </div>} /> : defects ?
       <DefectWorkspace key={view} {...{ model, people, items, qa, tableScope, selectedId, renderSelection, selectionContext, filters, changeFilter, applyFilters, savedQueries, tags, creativeOptions }} edit={open} /> :
       <ProjectHierarchy key={view} variant={view} {...{ visible, items, people, create, change, busy, filtered, tableScope, selectedId, renderSelection, selectionContext }} all={model.items} edit={open} sort={sort}
+        treeStorageKey={model.actorId ? `squash:work-tree:${model.actorId}:${projectId}` : undefined} linkedId={linked?.id}
         moveRank={model.canRankBacklog && !snapshot && !project.archivedAt && !showArchived ? moveRank : undefined}
         rankFiltered={Boolean(searchText || assignee || readiness || shownDiscipline || shownType || creativeDiscipline || tag || sort)}
         canCreatePlanning={canPlanRoadmap(model)}
