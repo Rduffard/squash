@@ -4,6 +4,7 @@ import { Select } from "./WorkEditor.jsx";
 import { TicketStatus, TicketType } from "./WorkTickets.jsx";
 import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecordedAudit, itemLabel, planningTypes, priorities, types, workTreeGroups } from "./workModel.js";
 import WorkTable from "./WorkTable.jsx";
+import { compareWorkTickets } from "./workQuery.js";
 import "./ProjectHierarchy.css";
 
 const priorityOrder = Object.keys(priorities).reverse();
@@ -80,7 +81,7 @@ function BacklogScope({ item, items, edit }) {
 }
 
 function compareDueDates(a, b) {
-  return (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.number - b.number;
+  return (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || compareWorkTickets(a, b);
 }
 
 function PriorityBacklog({ visible, items, people = {}, edit, publicPreview, canEdit, change, busy, filtered, moveRank, rankFiltered, tableScope, selectedId }) {

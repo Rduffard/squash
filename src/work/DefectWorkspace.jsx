@@ -3,6 +3,7 @@ import { ArrowUpRight, Bug, CheckCircle2, ClipboardCheck, FlaskConical, Inbox, L
 import { Select } from "./WorkEditor.jsx";
 import WorkTable from "./WorkTable.jsx";
 import { bugStatuses, disciplines, itemLabel, priorities, severity } from "./workModel.js";
+import { compareWorkPriority, matchesWorkFilters } from "./workQuery.js";
 import "./defectWorkspace.css";
 
 const engineeringQueues = [
@@ -19,7 +20,6 @@ const qaQueues = [
 ];
 
 const emptyFilters = { status: "", priority: "", severity: "", assignee: "", readiness: "", archived: false, discipline: "", tag: "" };
-const priorityOrder = Object.keys(priorities);
 const evidenceActions = { review: "Review handoff", in_qa: "Verification", done: "Verification history" };
 
 function blockersFor(item) {
@@ -39,18 +39,15 @@ export default function DefectWorkspace({ model, people, items, qa, edit, select
   const bugs = model.items.filter(item => item.type === "bug" && (filters.archived || !item.archivedAt));
   const tags = Object.fromEntries([...new Set(bugs.flatMap(item => item.labels || []))].sort().map(tag => [tag, tag]));
   const counts = Object.fromEntries(queues.map(entry => [entry.id, bugs.filter(item => entry.stages.includes(item.status)).length]));
-  const visible = bugs.filter(item => {
-    if (!queue.stages.includes(item.status) || (filters.status && item.status !== filters.status) ||
-        (filters.severity && item.severity !== filters.severity) || (filters.priority && item.priority !== filters.priority) ||
-        (filters.assignee && (item.assigneeId || "unassigned") !== filters.assignee)) return false;
-    if ((filters.discipline && (item.discipline || "engineering") !== filters.discipline) ||
-        (filters.tag && !item.labels?.includes(filters.tag))) return false;
-    const blocked = blockersFor(item).length > 0;
-    const ready = !item.archivedAt && (qa ? item.status === "review" && !blocked : item.readyToStart);
-    if (filters.readiness === "waiting" && !blocked || filters.readiness === "ready" && !ready) return false;
-    return !query || [item.title, item.description, `#${item.number}`, item.reproduction, item.expected, item.actual,
-      items.get(item.testingTaskId)?.title, ...(item.labels || [])].some(value => value?.toLowerCase().includes(query));
-  }).sort((a, b) => priorityOrder.indexOf(b.priority) - priorityOrder.indexOf(a.priority) || a.number - b.number);
+  const activeFilters = { ...filters, search, showArchived: filters.archived };
+  const visible = bugs.filter(item =>
+    queue.stages.includes(item.status) &&
+    (!filters.status || item.status === filters.status) &&
+    (!filters.severity || item.severity === filters.severity) &&
+    matchesWorkFilters(item, activeFilters, {
+      ready: qa ? item => !item.archivedAt && item.status === "review" && blockersFor(item).length === 0 : undefined,
+      searchFields: [item.reproduction, item.expected, item.actual, items.get(item.testingTaskId)?.title],
+    })).sort(compareWorkPriority);
 
   const extras = [
     { id: "severity", label: "Severity", width: 95, render: item =>

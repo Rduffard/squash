@@ -1,6 +1,6 @@
 import React, { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import WorkEditor, { Select } from "./WorkEditor.jsx";
-import { accessDenied, bugsForQA, canEditTicket, canPlanRoadmap, canRecoverDraft, disciplines, hasUnmetPrerequisites, isBacklogItem, isBlocked, isReadyToStart, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
+import { accessDenied, bugsForQA, canEditTicket, canPlanRoadmap, canRecoverDraft, disciplines, isBacklogItem, optionMap, planningTypes, priorities, projectAccessLost, types } from "./workModel.js";
 import { ChevronRight, Columns3, List, Plus, RotateCw, Search, SlidersHorizontal } from "lucide-react";
 import WorkspaceLayout from "./WorkspaceLayout.jsx";
 import { PortfolioExplorer } from "./ProjectExplorer.jsx";
@@ -13,7 +13,7 @@ import { ProjectHierarchy } from "./ProjectHierarchy.jsx";
 import DefectWorkspace from "./DefectWorkspace.jsx";
 import ProjectSchedule from "./ProjectSchedule.jsx";
 import SavedWorkQueries from "./SavedWorkQueries.jsx";
-import { matchesWorkQuery, readWorkQuery } from "./workQuery.js";
+import { compareWorkPriority, matchesWorkFilters, readWorkQuery } from "./workQuery.js";
 import { useWorkspacePreference } from "../hooks/useWorkspacePreference.js";
 import useVisibleRefresh from "../hooks/useVisibleRefresh.js";
 import "./work.css";
@@ -154,20 +154,15 @@ function ProjectWorkspace({ api, project, view: workspaceView, setView, format: 
   const shownDiscipline = planning || work ? discipline : "";
   const tag = tagsByView[view] || "";
   const tags = Object.fromEntries([...new Set(model.items.flatMap(item => item.labels || []))].sort().map(label => [label, label]));
-  const visible = model.items.filter(item =>
+  const activeFilters = { ...filters, itemType: shownType, discipline: shownDiscipline, tag };
+  const matching = model.items.filter(item =>
     (!backlog || isBacklogItem(item)) &&
     (!work ||
       (item.type === "bug" ? (qa ? bugsForQA.has(item.status) : ["backlog", "ready", "in_progress", "review", "in_qa"].includes(item.status)) :
         (item.discipline === "qa") === qa)) &&
-    (showArchived || !item.archivedAt) &&
-    (!searchText || matchesWorkQuery(item, searchText)) &&
-    (!priority || item.priority === priority) &&
-    (!assignee || (item.assigneeId || "unassigned") === assignee) &&
-    (!readiness || (readiness === "ready" ? isReadyToStart(item) : isBlocked(item) || hasUnmetPrerequisites(item))) &&
-    (!tag || item.labels?.includes(tag)) &&
-    (!shownDiscipline || (item.discipline || "engineering") === shownDiscipline) &&
-    (!shownType || item.type === shownType) &&
+    matchesWorkFilters(item, activeFilters) &&
     (!work || shownType || !planningTypes.has(item.type)));
+  const visible = work && !board ? matching.sort(compareWorkPriority) : matching;
   const canCreate = !project.archivedAt && (!model.role || ["owner", "worker", "qa"].includes(model.role));
   const offer = !project.archivedAt && !selection && snapshot && canRecoverDraft(model, snapshot) &&
     (!project.role || ["owner", "worker", "qa"].includes(project.role));
