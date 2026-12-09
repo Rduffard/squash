@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { verifyRoadmapCounts } from "./roadmap-render-checks.mjs";
 import { build } from "vite";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1724,6 +1725,7 @@ try {
   await addStop({ title: "Repair the crossing", parentId: pass.id, status: "blocked" });
   const observatory = await addStop({ title: "Observatory route", type: "release" });
   const refuge = await addStop({ title: "Astronomer's refuge", type: "milestone", parentId: observatory.id, dueDate: daysAway(7) });
+  await addStop({ title: "Standalone overlook", type: "milestone" });
   const expectedStops = [lowlands, highlands, summit, observatory].map(item => item.title);
 
   for (const [device, browserPage] of [["desktop", page], ["mobile", mobile]]) {
@@ -1904,7 +1906,9 @@ try {
     await activate(destination.getByRole("button", { name: refuge.title, exact: true }));
     const refugeDetail = destination.getByRole("region", { name: refuge.title, exact: true });
     await activate(refugeDetail.getByRole("button", { name: "Open milestone ticket", exact: true }));
-    await browserPage.getByRole("dialog").getByRole("heading", { name: "Work item #" + refuge.number, exact: true }).waitFor();
+    const refugeDialog = browserPage.getByRole("dialog");
+    await refugeDialog.getByRole("heading", { name: "Work item #" + refuge.number, exact: true }).waitFor();
+    await activate(refugeDialog.getByRole("button", { name: "Close dialog", exact: true }));
     await browserPage.emulateMedia({ reducedMotion: "no-preference" });
     if (device === "mobile") {
       await browserPage.goto(landscapePath);
@@ -1929,6 +1933,40 @@ try {
       }
       await browserPage.waitForFunction(() => document.querySelector(".sq-journey-scroll").scrollTop > 20);
     }
+    const modes = landscape.getByRole("group", { name: "Roadmap view", exact: true });
+    const releasesView = modes.getByRole("button", { name: "Releases", exact: true });
+    const milestonesView = modes.getByRole("button", { name: "Milestones", exact: true });
+    await activate(stops.nth(1));
+    assert.equal(await releasesView.getAttribute("aria-pressed"), "true");
+    if (device === "desktop") await milestonesView.press("Space");
+    else await milestonesView.tap();
+    await stops.filter({ hasText: saddle.title }).waitFor();
+    assert.equal(await milestonesView.getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await stops.locator("strong").allTextContents(), [saddle.title, late.title]);
+    assert.deepEqual(await stops.evaluateAll(markers => markers.map(marker => marker.dataset.kind)), ["milestone", "milestone"]);
+    assert.match(await stops.first().getAttribute("aria-label"), /current, 1 of 3 work units verified/i);
+    assert.deepEqual(await trail.evaluateAll(sections => sections.map(section => section.dataset.trailState)), ["planned", "current"]);
+    assert.equal(await trail.last().locator(".sq-journey-path-glint").count(), 1);
+    const milestoneDetail = landscape.getByRole("region", { name: saddle.title, exact: true });
+    await milestoneDetail.getByText("1 of 3 work units verified", { exact: true }).waitFor();
+    await milestoneDetail.getByRole("button", { name: /Independent QA sign-off/ }).waitFor();
+    if (device === "desktop") await stops.first().press("ArrowUp");
+    else await stops.last().tap();
+    await landscape.getByRole("region", { name: late.title, exact: true }).getByText("Overdue", { exact: true }).waitFor();
+    await screenshot(browserPage, "roadmap-milestones-" + device);
+    if (device === "desktop") await releasesView.press("Enter");
+    else await releasesView.tap();
+    await stops.filter({ hasText: highlands.title }).waitFor();
+    assert.equal(await stops.nth(1).getAttribute("aria-pressed"), "true");
+    await activate(milestonesView);
+    await landscape.getByLabel("Selected release", { exact: true }).selectOption(lowlands.id);
+    await stops.filter({ hasText: river.title }).waitFor();
+    assert.deepEqual(await stops.locator("strong").allTextContents(), [river.title]);
+    assert.match(await stops.first().getAttribute("aria-label"), /complete, 1 of 1 work units verified/i);
+    assert.equal(await chart.locator(".sq-journey-path-glint").count(), 0, "A one-milestone route has no outgoing gold");
+    await activate(releasesView);
+    await stops.filter({ hasText: lowlands.title }).waitFor();
+    assert.equal(await stops.first().getAttribute("aria-pressed"), "true");
     console.log("Squash #185: shared mountain geometry, outgoing gold, verified progress, reduced motion and release drill-down passed on " + device);
   }
 
@@ -1955,6 +1993,10 @@ try {
   assert.equal(afterExtension.length, beforeExtension.length + 1);
   assert.ok(beforeExtension.every((path, index) => path.every((coordinate, sample) =>
     Math.abs(coordinate - afterExtension[index][sample]) < .1)), "Adding a release preserves the shape of earlier terrain edges");
+  await verifyRoadmapCounts({
+    browser, page, mobile, landscapePath, auth, evidence,
+    workUrl: `${projectList}/${landscapeId}/work`,
+  });
   console.log("Squash browser checks passed on desktop and mobile Chromium");
 } finally {
   await browser?.close();

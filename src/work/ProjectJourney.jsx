@@ -40,7 +40,7 @@ function useVisibleMotion(ref) {
   }, [ref]);
 }
 
-function JourneyStop({ point, width, selected, select, latest, today, onNavigate }) {
+function JourneyStop({ point, width, selected, select, today, onNavigate }) {
   const { x, y, item, current, state, labelSide } = point;
   const active = item.id === selected?.id;
   const date = item.dueDate;
@@ -59,7 +59,7 @@ function JourneyStop({ point, width, selected, select, latest, today, onNavigate
   ].filter(Boolean).join(", ");
 
   return <button type="button" className="sq-journey-stop" data-kind={item.type} data-state={state}
-    data-current={current} data-latest={latest} data-overdue={Boolean(overdue)} data-label-side={labelSide}
+    data-current={current} data-label-side={labelSide}
     style={{
       "--stop-x": `${x}px`, "--stop-y": `${y}px`,
       "--stop-label-width": `${(labelSide === "right" ? width - x : x) - 32}px`,
@@ -75,16 +75,21 @@ function JourneyStop({ point, width, selected, select, latest, today, onNavigate
   </button>;
 }
 
-export default function ProjectJourney({ targets, targetDetails, currentIds, currentReleaseId, today, selected, select, empty, onWorkTree, current, detail }) {
+export default function ProjectJourney({
+  targets, targetDetails, currentIds, currentTargetId, today, selected, select, empty,
+  emptyTitle = empty ? "No work items yet" : "No delivery targets yet",
+  emptyHint = "Add a release in Work Tree to start the journey.",
+  onWorkTree, current, viewControls, scopeKey, detail,
+}) {
   const heading = useId();
   const instructions = useId();
   const region = useRef(null);
   const scroll = useRef(null);
-  const [width, setWidth] = useState(800);
+  const [{ width, labelSizes }, setLayout] = useState(() => ({ width: 800, labelSizes: new Map() }));
   useVisibleMotion(region);
 
   const selectionIndex = targets.findIndex(item => item.id === selected?.id);
-  const terrain = surveyMountain(targets, width);
+  const terrain = surveyMountain(targets, width, labelSizes, currentTargetId);
   const points = terrain.landmarks.map(point => {
     const { item } = point;
     const current = currentIds.has(item.id);
@@ -94,20 +99,42 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, cur
     };
   });
   const states = points.map(({ item, state }, index) => {
-    // The active release sits at the start of this edge, one landmark below.
+    // The active landmark sits at the start of this edge, one landmark below.
     const previous = points[index - 1];
-    if (previous && previous.item.id === currentReleaseId) return "current";
-    const reached = item.id === currentReleaseId && previous?.state === "done";
+    if (previous && previous.item.id === currentTargetId) return "current";
+    const reached = item.id === currentTargetId && previous?.state === "done";
     return state === "done" || reached ? "done" : "planned";
   });
   const lastDone = targets.findLast(targetComplete);
 
   useEffect(() => {
     const scroller = scroll.current;
-    const observer = new ResizeObserver(() => setWidth(scroller.clientWidth));
+    const labels = [...scroller.querySelectorAll(".sq-journey-stop-label")];
+    const observer = new ResizeObserver(() => {
+      const width = scroller.clientWidth;
+      if (!width) return;
+      const labelSizes = new Map(labels.map((label, index) => [
+        targets[index].id, { width: label.offsetWidth, height: label.offsetHeight },
+      ]));
+      setLayout(previous => {
+        const unchanged = previous.width === width && previous.labelSizes.size === labelSizes.size &&
+          [...labelSizes].every(([id, size]) => {
+            const measured = previous.labelSizes.get(id);
+            return measured?.width === size.width && measured.height === size.height;
+          });
+        return unchanged ? previous : { width, labelSizes };
+      });
+    });
     observer.observe(scroller);
+    labels.forEach(label => observer.observe(label));
     return () => observer.disconnect();
-  }, []);
+  }, [targets]);
+
+  useEffect(() => {
+    scroll.current.scrollTop = 0;
+  }, [scopeKey]);
+
+  const selectedY = points[selectionIndex]?.y;
 
   useEffect(() => {
     const scroller = scroll.current;
@@ -119,7 +146,7 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, cur
         scroller.scrollTop += top + height / 2 - (viewport.top + viewport.height / 2);
       }
     }
-  }, [selected?.id, targets.length, width]);
+  }, [scopeKey, selected?.id, selectedY, terrain.height]);
 
   function navigate(index, focus) {
     const target = targets[index];
@@ -139,26 +166,27 @@ export default function ProjectJourney({ targets, targetDetails, currentIds, cur
     navigate(destinations[event.key], true);
   }
 
-  return <section className="sq-journey" aria-labelledby={heading} ref={region} data-empty={empty}>
+  return <section className="sq-journey" aria-labelledby={heading} ref={region}>
     <div className="sq-journey-hero">
       <header className="sq-journey-header">
         <div className="sq-journey-heading">
           <h2 id={heading}><Mountain size={20} aria-hidden="true" />Project journey</h2>
+          {viewControls}
           {current}
         </div>
       </header>
 
-      {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll to explore the mountain. With a release selected, use Up to climb or Down to descend. Home jumps to the first release and End jumps to the last release.</span>}
+      {targets.length > 1 && <span id={instructions} className="sq-journey-instructions">Scroll to explore the mountain. With a landmark selected, use Up to climb or Down to descend. Home jumps to the first landmark and End jumps to the last landmark.</span>}
       <div className="sq-journey-scroll" ref={scroll}>
         <div className="sq-journey-chart" role="group" aria-label="Delivery targets"
           aria-describedby={targets.length > 1 ? instructions : undefined} style={{ "--sq-map-height": `${terrain.height}px` }}>
-          <MountainLandscape {...{ terrain, states, width }} />
+          {points.length > 0 && <MountainLandscape {...{ terrain, states, width }} />}
           {points.map((point, index) => <JourneyStop key={point.item.id} {...{ point, width, selected, select, today }}
-            latest={lastDone?.id === point.item.id} onNavigate={event => onNavigate(event, index)} />)}
+            onNavigate={event => onNavigate(event, index)} />)}
           {!points.length && <div className="sq-journey-blank">
             <CalendarDays size={20} aria-hidden="true" />
-            <h3>{empty ? "No work items yet" : "No delivery targets yet"}</h3>
-            <span>Add a release in Work Tree to start the journey.</span>
+            <h3>{emptyTitle}</h3>
+            <span>{emptyHint}</span>
           </div>}
         </div>
       </div>

@@ -27,12 +27,12 @@ function comparePriority(a, b) {
   return priorityOrder.indexOf(b.priority) - priorityOrder.indexOf(a.priority) || compareDates(a, b);
 }
 
-function currentReleases(targets) {
+function currentTargets(targets, kind) {
   const candidates = targets.filter(item => !targetComplete(item));
   const active = candidates.filter(item => activeStatuses.has(item.status) || item.releaseReady);
   return active.length
-    ? { items: active, label: "Current release", currentId: active[0].id }
-    : { items: candidates.slice(0, 1), label: "Next release" };
+    ? { items: active, label: "Current " + kind, currentId: active[0].id }
+    : { items: candidates.slice(0, 1), label: "Next " + kind };
 }
 
 function summarize(model) {
@@ -78,7 +78,7 @@ function summarize(model) {
     }];
   }));
 
-  const releases = currentReleases(releaseTargets);
+  const releases = currentTargets(releaseTargets, "release");
   const scopedMilestoneIds = new Set(releaseTargets.flatMap(item => targetDetails.get(item.id).milestones.map(entry => entry.id)));
   const standaloneMilestones = targets.filter(item => item.type === "milestone" && !scopedMilestoneIds.has(item.id));
   const audits = active.filter(isRecordedAudit);
@@ -250,16 +250,63 @@ function MilestoneBrowser({ entries, targetDetails, items, edit, today, standalo
   </section>;
 }
 
+function defaultLandmark(targets, plan) {
+  return plan.items[0] || targets.findLast(targetComplete) || targets[0];
+}
+
+function OverviewJourney({ releaseTargets, targetDetails, releases, items, edit, today, empty, navigate }) {
+  const releasePicker = useId();
+  const [view, setView] = useState("releases");
+  const [releaseId, setReleaseId] = useState(null);
+  const [milestoneId, setMilestoneId] = useState(null);
+  const release = releaseTargets.find(item => item.id === releaseId) || defaultLandmark(releaseTargets, releases);
+  const milestonesVisible = view === "milestones" && Boolean(release);
+  const targets = milestonesVisible ? targetDetails.get(release.id).milestones : releaseTargets;
+  const plan = milestonesVisible ? currentTargets(targets, "milestone") : releases;
+  const selected = milestonesVisible
+    ? targets.find(item => item.id === milestoneId) || defaultLandmark(targets, plan)
+    : release;
+  const selectedDetail = selected && targetDetails.get(selected.id);
+  const currentIds = new Set(plan.items.map(item => item.id));
+
+  function selectRelease(id) {
+    setReleaseId(id);
+    if (id !== release?.id) setMilestoneId(null);
+  }
+
+  const viewControls = <div className="sq-journey-views" role="group" aria-label="Roadmap view">
+    <button type="button" aria-pressed={!milestonesVisible} onClick={() => setView("releases")}>Releases</button>
+    <button type="button" aria-pressed={milestonesVisible} disabled={!release}
+      onClick={() => setView("milestones")}>Milestones</button>
+  </div>;
+
+  const current = milestonesVisible
+    ? <div className="sq-journey-release-select">
+      <label htmlFor={releasePicker}>Selected release</label>
+      <select id={releasePicker} value={release.id} onChange={event => selectRelease(event.target.value)}>
+        {releaseTargets.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select>
+    </div>
+    : releases.items.length > 0 && <dl className="sq-journey-current">
+      <TargetLinks plan={releases} select={selectRelease} selectedId={release?.id} />
+    </dl>;
+
+  return <ProjectJourney {...{ targets, targetDetails, currentIds, today, selected, current, viewControls }}
+    currentTargetId={plan.currentId} scopeKey={milestonesVisible ? release.id : "releases"}
+    select={milestonesVisible ? setMilestoneId : selectRelease} empty={empty}
+    emptyTitle={milestonesVisible ? "No milestones in this release" : undefined}
+    emptyHint={milestonesVisible ? "Add a milestone to this release in Work Tree." : undefined}
+    onWorkTree={() => navigate("tree")}
+    detail={selected && <TargetDetail key={selected.id} item={selected} detail={selectedDetail} id="squash-journey-detail" {...{ items, edit, today }}>
+      {selected.type === "release" &&
+        <MilestoneBrowser entries={selectedDetail.milestones} {...{ targetDetails, items, edit, today }} />}
+    </TargetDetail>} />;
+}
+
 export default function ProjectOverview({ project, model, edit, navigate, workspacePath }) {
   const today = todayFormat.format(new Date());
   const summary = useMemo(() => summarize(model), [model]);
   const { items, active, releaseTargets, targetDetails, standaloneMilestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people } = summary;
-  const [selectedId, setSelectedId] = useState(null);
-  const currentIds = new Set(releases.items.map(item => item.id));
-  const currentReleaseId = releases.currentId;
-  const defaultTarget = releases.items[0] || releaseTargets.findLast(targetComplete) || releaseTargets[0];
-  const selected = releaseTargets.find(item => item.id === selectedId) || defaultTarget;
-  const selectedDetail = selected && targetDetails.get(selected.id);
   const { done, total } = model.progress;
   const dueSoon = deadlines.filter(item => item.dueDate >= today);
   const overdue = deadlines.filter(item => item.dueDate < today);
@@ -290,14 +337,7 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
       {model.canAddMembers && <WorkspaceLink view="settings" {...{ navigate, workspacePath }}>Project Settings</WorkspaceLink>}
     </nav>
 
-    <ProjectJourney targets={releaseTargets} {...{ targetDetails, currentIds, currentReleaseId, today, selected }} select={setSelectedId} empty={!active.length}
-      onWorkTree={() => navigate("tree")}
-      current={releases.items.length > 0 && <dl className="sq-journey-current">
-        <TargetLinks plan={releases} select={setSelectedId} selectedId={selected?.id} />
-      </dl>}
-      detail={selected && <TargetDetail key={selected.id} item={selected} detail={selectedDetail} id="squash-journey-detail" {...{ items, edit, today }}>
-        <MilestoneBrowser entries={selectedDetail.milestones} {...{ targetDetails, items, edit, today }} />
-      </TargetDetail>} />
+    <OverviewJourney {...{ releaseTargets, targetDetails, releases, items, edit, today, navigate }} empty={!active.length} />
 
     <MilestoneBrowser standalone entries={standaloneMilestones} {...{ targetDetails, items, edit, today }} />
 

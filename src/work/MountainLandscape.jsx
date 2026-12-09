@@ -33,6 +33,11 @@ export default function MountainLandscape({ terrain, states, width }) {
   const { height, ridges, shift, stretch } = terrain;
   const edgeId = index => id + "-trail-" + index;
   const photoHeight = Math.max(230, width / 2.8);
+  const hillsideOffset = Math.max(0, shift);
+  const upperReaches = hillsideOffset > 180 ? Math.ceil(hillsideOffset / 300) : 0;
+  const foothills = Array.from({ length: upperReaches + 1 }, (_, index) =>
+    upperReaches ? hillsideOffset * index / upperReaches : hillsideOffset);
+  const mistHeight = upperReaches ? (hillsideOffset / upperReaches + 120) * stretch : 0;
   const paint = name => "url(#" + id + "-" + name + ")";
 
   return <svg className="sq-journey-scene" viewBox={[0, 0, width, height].join(" ")} aria-hidden="true">
@@ -54,16 +59,39 @@ export default function MountainLandscape({ terrain, states, width }) {
         <stop offset=".4" stopColor="#42615a" />
         <stop offset="1" stopColor="#203738" />
       </linearGradient>
+      {upperReaches > 0 && <>
+        <linearGradient id={id + "-mist-fade"} x2="0" y2="1">
+          <stop stopColor="white" stopOpacity="0" />
+          <stop offset=".3" stopColor="white" />
+          <stop offset=".72" stopColor="white" />
+          <stop offset="1" stopColor="white" stopOpacity="0" />
+        </linearGradient>
+        <mask id={id + "-mist-mask"} maskUnits="userSpaceOnUse" x="0" y="0" width={width} height={mistHeight}>
+          <rect width={width} height={mistHeight} fill={paint("mist-fade")} />
+        </mask>
+        <g id={id + "-mist"} opacity=".31" mask={paint("mist-mask")}>
+          <svg width={width} height={mistHeight} viewBox="0 13 100 20" preserveAspectRatio="xMidYMid slice" overflow="hidden">
+            <image href={panorama} width="100" height={100 / 3} />
+          </svg>
+        </g>
+      </>}
+      <g id={id + "-hillside"}>
+        <path d={hillside} fill={paint("ground")} opacity=".68" />
+        {facets.map(([fill, d]) => <path key={d} d={d} fill={fill} opacity=".37" />)}
+      </g>
       {ridges.map(({ edge }, index) => <path key={index} id={edgeId(index)} d={edge} pathLength="1" />)}
     </defs>
 
     <g className="sq-journey-terrain">
       <rect width={width} height={height} fill={paint("valley")} />
       <image href={panorama} width={width} height={photoHeight} preserveAspectRatio="xMidYMin slice" mask={paint("photo-mask")} />
-      <g transform={`translate(0 ${Math.max(0, shift) * stretch}) scale(${width / 100} ${stretch})`}>
-        <path d={hillside} fill={paint("ground")} opacity=".68" />
-        {facets.map(([fill, d]) => <path key={d} d={d} fill={fill} opacity=".37" />)}
-      </g>
+      {foothills.map((offset, index) => {
+        const reflected = index < foothills.length - 1 && index % 2 === 1;
+        return <g key={offset} transform={`translate(${reflected ? width : 0} ${offset * stretch}) scale(${reflected ? -1 : 1} 1)`}>
+          <use href={"#" + id + "-hillside"} transform={`scale(${width / 100} ${stretch})`} />
+          {index < foothills.length - 1 && <use href={"#" + id + "-mist"} />}
+        </g>;
+      })}
       {ridges.slice(0, states.length).map(({ bench, face }, index) => <g key={index}>
         <path className="sq-journey-face" d={face} fill="#142f32" opacity=".20" />
         <path className="sq-journey-face" d={bench} fill="#cad3ae" opacity=".24" />
