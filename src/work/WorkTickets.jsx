@@ -40,7 +40,7 @@ function TicketReadiness({ item, items, compact }) {
   if (item.status === "blocked") return <span className="wm-waiting" title={names || undefined}>Blocked</span>;
   if (blockers.length) return <span className="wm-waiting" title={names}>Waiting on prerequisites</span>;
   if (item.status === "done") return <span className="wm-waiting">Historical Done</span>;
-  if (item.readyToStart && !compact) return <span className="wm-ready">Ready to start</span>;
+  if (item.readyToStart && !compact) return <span className="wm-ready">{item.status === "ready_for_delivery" ? "Ready for Delivery" : "Ready to start"}</span>;
   return compact ? null : <span className="wm-muted">—</span>;
 }
 

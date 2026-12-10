@@ -1,15 +1,15 @@
 export const statuses = {
   backlog: "Backlog", ready: "Ready", in_progress: "In Progress",
-  review: "Ready for QA", blocked: "Blocked", done: "Done",
+  review: "Ready for QA", ready_for_delivery: "Ready for Delivery", blocked: "Blocked", done: "Done",
 };
 export const bugStatuses = {
   backlog: "Open / Triage", ready: "Ready for Dev", in_progress: "In Development",
-  review: "Ready for QA", in_qa: "In QA", done: "Closed", deferred: "Deferred", rejected: "Rejected",
+  review: "Ready for QA", in_qa: "In QA", ready_for_delivery: "Ready for Delivery", done: "Closed", deferred: "Deferred", rejected: "Rejected",
 };
 const bugTransitions = {
   backlog: ["ready", "deferred", "rejected"], ready: ["backlog", "in_progress", "deferred", "rejected"],
   in_progress: ["ready", "review", "deferred"], review: ["in_qa", "ready", "deferred"],
-  in_qa: ["review", "ready"], done: ["ready"], deferred: ["backlog", "ready", "rejected"], rejected: ["backlog"],
+  in_qa: ["review", "ready"], ready_for_delivery: ["ready"], done: ["ready"], deferred: ["backlog", "ready", "rejected"], rejected: ["backlog"],
 };
 export const severity = { minor: "Minor", moderate: "Moderate", major: "Major", critical: "Critical" };
 export const disciplines = { engineering: "Engineering", qa: "QA" };
@@ -17,7 +17,8 @@ export const bugsForQA = new Set(["review", "in_qa"]);
 export const bugTriageStages = ["backlog", "ready", "deferred"];
 export const bugTriageDispositions = ["backlog", "ready", "deferred", "rejected"];
 export function ticketStatuses(type, status, role) {
-  if (type !== "bug") return statuses;
+  if (type !== "bug") return Object.fromEntries(Object.entries(statuses).filter(([key]) =>
+    status === "ready_for_delivery" ? key === status || key === "ready" : key !== "ready_for_delivery"));
   const allowed = [status || "backlog", ...(bugTransitions[status] || [])];
   const forbidden = role === "qa" ? ["in_progress", "review"] : role === "worker" ? ["in_qa"] : [];
   return Object.fromEntries(Object.entries(bugStatuses).filter(([key]) =>
