@@ -227,7 +227,7 @@ test("Work Tree planning on the disposable ASP.NET and PostgreSQL fixture", {
     await page.goto(home + "/tree");
     await page.getByRole("button", { name: "Release details for #" + item.number + " " + item.title }).click();
     const releaseDialog = page.getByRole("dialog");
-    await releaseDialog.getByRole("heading", { name: "Verified readiness" }).waitFor();
+    await releaseDialog.getByRole("heading", { name: item.releaseVersion ? item.title : "Verified readiness", exact: true }).waitFor();
     return releaseDialog;
   }
 
