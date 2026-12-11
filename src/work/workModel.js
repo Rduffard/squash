@@ -58,11 +58,22 @@ export function hasOpenMilestoneCriteria(item) {
   return item.type === "milestone" && item.criteria?.some(criterion => !criterion.done);
 }
 
+export const releaseStates = {
+  planned: "Planned",
+  in_development: "In development",
+  verification_pending: "Verification outstanding",
+  delivery_pending: "Delivery pending",
+  awaiting_acceptance: "Awaiting owner acceptance",
+  changes_requested: "Changes requested",
+  accepted: "Accepted",
+};
+
 export function targetComplete(item) {
   if (item.type === "release") {
+    if (item.releaseState) return item.releaseState === "accepted";
     return item.releaseVersion ? Boolean(item.releaseDelivery) : item.status === "done";
   }
-  return Boolean(item.complete && !hasOpenMilestoneCriteria(item));
+  return item.milestoneComplete ?? Boolean(item.complete && !hasOpenMilestoneCriteria(item));
 }
 
 export function isRecordedAudit(item) {

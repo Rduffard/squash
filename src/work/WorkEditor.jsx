@@ -7,6 +7,7 @@ import { accessDenied, canRecoverDraft, draftFor, hasUnmetPrerequisites, isBlock
 import "./ticketEditor.css";
 
 import { classificationOptions } from "./workQuery.js";
+import { releaseStates, targetComplete } from "./workModel.js";
 
 export function Select({ options, placeholder, disabledOption, ...props }) {
   return <select {...props}>
@@ -75,6 +76,7 @@ function WorkHistory({ detail, people, items }) {
           commented: "added a comment", attached: "added an attachment",
           backlog_ranked: "moved this ticket from position " + entry.from + " to " + entry.to + " in its priority group",
           release_delivered: "recorded delivery of " + entry.version,
+          release_reviewed: entry.outcome === "accepted" ? "accepted the release" : "requested release changes",
           sprint_assignment_changed: "changed this ticket’s sprint",
           revalidation_required: "flagged revalidation for " + display(entry.prerequisiteIds),
           cloned: "cloned a work item", archived: "archived this item", restored: "restored this item",
@@ -142,7 +144,7 @@ function ReleaseEvidenceTicket({ item, root, api, people, items, relatedLink }) 
   </li>;
 }
 
-function ReleaseDetails({ release, detail, detailError, items, people, relatedLink, api, root, deliveryForm }) {
+function ReleaseDetails({ release, detail, detailError, items, people, relatedLink, api, root, deliveryForm, reviewForm, linkDelivery }) {
   const children = new Map();
   for (const item of items) {
     if (item.archivedAt || item.removedAt) continue;
@@ -171,7 +173,26 @@ function ReleaseDetails({ release, detail, detailError, items, people, relatedLi
     !isBlocked(item) && !hasUnmetPrerequisites(item) && !handoffs.includes(item));
   const ready = release.releaseVersion ? release.releaseReady : release.complete && !criteria.length;
   const deliveryEvents = detail?.activity.filter(entry => entry.type === "release_delivered") || [];
+  const milestones = scope.filter(item => item.type === "milestone");
+  const receipt = release.releaseDelivery;
+  const deliveryText = receipt?.evidence || deliveryEvents.at(-1)?.evidence || "";
+  const links = [...new Set((deliveryText.match(/https?:\/\/[^\s<>"]+/g) || [])
+    .map(link => link.replace(/[.,;:)\]]+$/, "")))];
+  const nextAction = {
+    planned: "Begin implementation when this release is scheduled to start.",
+    in_development: "Complete the outstanding work below.",
+    verification_pending: "Resolve the outstanding verification and criteria below.",
+    delivery_pending: release.releaseDeliveryWorkId
+      ? "Squash records delivery from the linked Engineering ticket when its verified delivery is complete."
+      : "Record the verified deployment or package delivery.",
+    awaiting_acceptance: "Review the delivery and record the owner’s decision.",
+    changes_requested: "Address the owner’s feedback and record a new delivery for review.",
+    accepted: "The owner accepted this release.",
+  }[release.releaseState];
   const evidence = work.filter(item => item.discipline === "qa" || item.type === "bug");
+  const deliveryOptions = work.filter(item => item.discipline === "engineering" && !item.automaticCompletion &&
+    (item.candidateQaTaskId || item.candidateDelivery || item.id === release.releaseDeliveryWorkId));
+  const deliveryTicket = items.find(item => item.id === release.releaseDeliveryWorkId);
 
   function gateList(title, entries) {
     return entries.length > 0 && <div><h4>{title} ({entries.length})</h4><ul>
@@ -181,9 +202,17 @@ function ReleaseDetails({ release, detail, detailError, items, people, relatedLi
 
   return <>
     <section className="wm-ticket-copy">
-      <h3>Verified readiness</h3>
+      <h3>{release.releaseState ? release.title : "Verified readiness"}</h3>
       <p>{release.progress?.done ?? 0} of {release.progress?.total ?? 0} work units verified</p>
-      <p>{ready ? (release.releaseVersion ? "Ready to deliver" : "Scope verified") : "Readiness pending"}</p>
+      {release.releaseState ? <>
+        <p><strong>{releaseStates[release.releaseState]}</strong></p>
+        <p>{milestones.filter(targetComplete).length} of {milestones.length} milestones complete</p>
+        <p>{nextAction}</p>
+        {release.releaseDecision?.reason && <p>{release.releaseDecision.reason}</p>}
+        {links.length > 0 && <ul aria-label="Delivery links">{links.map(link =>
+          <li key={link}><a href={link} target="_blank" rel="noopener noreferrer">{link}</a></li>)}</ul>}
+        {reviewForm}
+      </> : <p>{ready ? (release.releaseVersion ? "Ready to deliver" : "Scope verified") : "Readiness pending"}</p>}
       <h3>Open gates</h3>
       {!release.progress?.total && <p>No tracked work in release scope.</p>}
       {ready && ![blocked, waiting, revalidation, handoffs, outstanding, criteria].some(entries => entries.length) &&
@@ -215,6 +244,19 @@ function ReleaseDetails({ release, detail, detailError, items, people, relatedLi
         people[release.releaseDelivery.actorId] || release.releaseDelivery.actorId} · <time dateTime={release.releaseDelivery.at}>{
         formatDate(release.releaseDelivery.at)}</time></p>}
       {!detail && !detailError && <p role="status">Loading delivery history…</p>}
+      {receipt?.integratedRevision && <p>Delivered revision <code>{receipt.integratedRevision}</code></p>}
+      {deliveryTicket && <p>Linked delivery ticket {relatedLink(deliveryTicket)}</p>}
+      {linkDelivery && <form key={release.version} className="wm-form wm-form--single" onSubmit={event => {
+        event.preventDefault();
+        const selection = new FormData(event.currentTarget).get("sourceWorkId");
+        if ((selection || null) !== (release.releaseDeliveryWorkId || null)) linkDelivery(selection || null);
+      }}>
+        <label>Engineering delivery ticket<select name="sourceWorkId" defaultValue={release.releaseDeliveryWorkId || ""}>
+          <option value="">Record delivery manually</option>
+          {deliveryOptions.map(item => <option key={item.id} value={item.id}>{itemLabel(item)}</option>)}
+        </select></label>
+        <button type="submit">Save delivery ticket</button>
+      </form>}
       {deliveryForm}
     </section>
   </>;
@@ -241,11 +283,13 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
   const cloneOperation = useRef(null);
   const [detailError, setDetailError] = useState("");
   const [detailRequest, setDetailRequest] = useState(0);
-  const [section, setSection] = useState(recovered?.section || selection.section || "details");
+  const [section, setSection] = useState(recovered?.section || selection.section ||
+    (selection.releaseState ? "release" : "details"));
   const editingSection = useRef(recovered?.editingSection || section);
   const [labels, setLabels] = useState(() => recovered?.labels ?? (selection.labels || []).join(", "));
   const [comment, setComment] = useState(recovered?.comment || "");
   const [deliveryEvidence, setDeliveryEvidence] = useState("");
+  const [changeReason, setChangeReason] = useState("");
   const [verification, setVerification] = useState(recovered?.verification || emptyVerification);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -670,8 +714,39 @@ export default function WorkEditor({ selection, model, api, root, ticketHref, re
       {validatingRecovered && <p className="wm-ticket-state" role="status">Draft recovered. Review your changes before submitting.</p>}
       {section === "release" && displayed.type === "release" && <ReleaseDetails
         release={displayed} items={model.items} {...{ detail, detailError, people, relatedLink, api, root }}
+        linkDelivery={model.role === "owner" && !readOnly && !dirty && !busy && displayed.releaseState &&
+          (!displayed.releaseDelivery || displayed.releaseState === "changes_requested") ? sourceWorkId => run(async () => {
+            try {
+              await request(root + "/" + id, {
+                method: "PATCH", body: { version: displayed.version, releaseDeliveryWorkId: sourceWorkId },
+              });
+            } finally { onChanged(); }
+          }) : null}
+        reviewForm={model.role === "owner" && !readOnly && !dirty && detail?.version === displayed.version &&
+          displayed.releaseState === "awaiting_acceptance" && <form className="wm-form wm-form--single" onSubmit={event => {
+            event.preventDefault();
+            const outcome = event.nativeEvent.submitter?.value;
+            if (!outcome) return;
+            void run(async () => {
+              try {
+                await request(root + "/" + id + "/release-review", {
+                  method: "POST", body: {
+                    revision: model.revision, outcome,
+                    ...(outcome === "changes_requested" && { reason: changeReason.trim() }),
+                  },
+                });
+                setChangeReason("");
+              } finally { onChanged(); }
+            });
+          }}>
+          <button type="submit" value="accepted" className="wm-primary" disabled={busy || !displayed.releaseReady}>Accept Release</button>
+          <label>Requested changes<textarea rows={2} maxLength={2000} value={changeReason}
+            onChange={event => setChangeReason(event.target.value)} /></label>
+          <button type="submit" value="changes_requested" disabled={busy || !changeReason.trim()}>Request Changes</button>
+        </form>}
         deliveryForm={model.role === "owner" && !readOnly && !dirty && detail?.version === displayed.version &&
-          displayed.releaseVersion && displayed.releaseReady && !displayed.releaseDelivery && <form className="wm-form wm-form--single"
+          displayed.releaseVersion && displayed.releaseReady && !displayed.releaseDeliveryWorkId &&
+          (!displayed.releaseDelivery || displayed.releaseState === "changes_requested") && <form className="wm-form wm-form--single"
           onSubmit={event => {
             event.preventDefault();
             void run(async () => {

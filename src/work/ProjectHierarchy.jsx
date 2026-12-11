@@ -6,6 +6,7 @@ import { disciplines, hasUnmetPrerequisites, isBlocked, isReadyToStart, isRecord
 import WorkTable from "./WorkTable.jsx";
 import { compareWorkTickets, workComparator } from "./workQuery.js";
 import "./ProjectHierarchy.css";
+import { releaseStates, targetComplete } from "./workModel.js";
 
 const priorityOrder = Object.keys(priorities).reverse();
 const childTypes = { release: "milestone", milestone: "objective", objective: "task", task: "subtask", bug: "subtask" };
@@ -207,7 +208,9 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
         const rollup = activeParents.has(item.id) || planningTypes.has(item.type);
         const showsStatus = !planningTypes.has(item.type) || publicPreview;
         return <li key={item.id}>
-          <div className="wm-tree-row" data-type={item.type} data-planning={planningTypes.has(item.type)} data-complete={!publicPreview && Boolean(item.complete)} style={{ "--tree-depth": Math.min(depth, 6) }}>
+          <div className="wm-tree-row" data-type={item.type} data-planning={planningTypes.has(item.type)}
+            data-complete={!publicPreview && (item.releaseState || item.type === "milestone" ? targetComplete(item) : Boolean(item.complete))}
+            style={{ "--tree-depth": Math.min(depth, 6) }}>
             {children && <button type="button" className="wm-structure-icon wm-tree-toggle" aria-label={(open ? "Collapse " : "Expand ") + item.title}
               aria-expanded={open} aria-controls={open ? id + item.id : undefined} onClick={() => setExpansion({ ...overrides, [item.id]: !open })}><Caret size={15} aria-hidden="true" /></button>}
             <TicketIdentity {...{ item, edit }}>
@@ -222,7 +225,7 @@ function PlanningTree({ visible, all, items, edit, create, publicPreview, canCre
               {showsStatus && <TicketStatus item={item} />}
               {!publicPreview && (!item.releaseVersion || item.complete) && <DependencyState {...{ item, items, edit }} showsStatus={showsStatus} />}
               {item.releaseVersion && <div className="wm-structure-readiness">
-                <span>{item.releaseReady ? "Ready to deliver" : "Readiness pending"}</span>
+                <span>{releaseStates[item.releaseState] || (item.releaseReady ? "Ready to deliver" : "Readiness pending")}</span>
                 <span>{item.releaseDelivery ? <>Delivered <DueDate date={item.releaseDelivery.at.slice(0, 10)} /></> : "Delivery not recorded"}</span>
               </div>}
               {!publicPreview && item.type === "release" && <button type="button" className="wm-structure-link wm-tree-action"

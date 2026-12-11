@@ -5,6 +5,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, Bug, CalendarDays, Check, Che
 import ProjectJourney from "./ProjectJourney.jsx";
 import { bugsForQA, bugStatuses, bugTriageStages, disciplines, hasOpenMilestoneCriteria, hasUnmetPrerequisites, isBlocked, isRecordedAudit, planningTypes, priorities, statuses, targetComplete, types, workTreeGroups } from "./workModel.js";
 import "./ProjectOverview.css";
+import { releaseStates } from "./workModel.js";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const activityFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -29,7 +30,9 @@ function comparePriority(a, b) {
 
 function currentTargets(targets, kind) {
   const candidates = targets.filter(item => !targetComplete(item));
-  const active = candidates.filter(item => activeStatuses.has(item.status) || item.releaseReady);
+  const active = candidates.filter(item => item.releaseState
+    ? item.releaseState !== "planned"
+    : activeStatuses.has(item.status) || item.releaseReady);
   return active.length
     ? { items: active, label: "Current " + kind, currentId: active[0].id }
     : { items: candidates.slice(0, 1), label: "Next " + kind };
@@ -185,9 +188,9 @@ function TargetDetail({ item, detail, items, edit, today, id, headingTag = "h2",
       <div className="sq-journey-detail-meta">
         <span>{types[item.type]} · #{item.number}{item.releaseVersion && ` · ${item.releaseVersion}`}</span>
         <span data-tone={complete ? "done" : blocked || detail.blocked.length ? "alert" : undefined}>
-          {complete ? item.releaseVersion ? "Delivered" : "Complete"
+          {releaseStates[item.releaseState] || (complete ? item.releaseVersion ? "Delivered" : "Complete"
             : criteriaPending ? "Required criteria pending" : blocked ? "Blocked" : detail.blocked.length ? "Scope has blockers"
-            : overdue ? "Overdue" : item.releaseVersion ? "Planned" : <Status item={item} />}
+            : overdue ? "Overdue" : item.releaseVersion ? "Planned" : <Status item={item} />)}
         </span>
       </div>
       <Heading className="sq-journey-detail-title" id={heading}>{item.title}</Heading>
@@ -199,7 +202,7 @@ function TargetDetail({ item, detail, items, edit, today, id, headingTag = "h2",
         {item.releaseVersion && <span>{item.releaseDelivery ? <>Delivered <OverviewDate date={item.releaseDelivery.at.slice(0, 10)} /></>
           : "Delivery not recorded"}</span>}
       </div>
-      {item.releaseVersion && !complete && <p className="sq-overview-note">{item.releaseReady ? "Ready to deliver" : "Readiness pending"}</p>}
+      {item.releaseVersion && !item.releaseState && !complete && <p className="sq-overview-note">{item.releaseReady ? "Ready to deliver" : "Readiness pending"}</p>}
       {item.parentId && items.has(item.parentId) && <div className="sq-journey-parent">
         <GitBranch size={14} aria-hidden="true" /><TicketLink item={items.get(item.parentId)} edit={edit} />
       </div>}
@@ -308,6 +311,7 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
   const today = todayFormat.format(new Date());
   const summary = useMemo(() => summarize(model), [model]);
   const { items, active, releaseTargets, targetDetails, standaloneMilestones, releases, achievements, audits, blocked, waiting, awaitingQA, defects, assignments, deadlines, activity, people } = summary;
+  const pendingAcceptance = releaseTargets.filter(item => item.releaseState === "awaiting_acceptance");
   const { done, total } = model.progress;
   const dueSoon = deadlines.filter(item => item.dueDate >= today);
   const overdue = deadlines.filter(item => item.dueDate < today);
@@ -329,6 +333,14 @@ export default function ProjectOverview({ project, model, edit, navigate, worksp
       <div><h1>{project.name}</h1><ProjectDescription description={project.description} /></div>
       {repo && <a href={`https://github.com/${repo}`}><GitBranch size={15} aria-hidden="true" /> GitHub repository <ArrowUpRight size={14} aria-hidden="true" /></a>}
     </header>
+
+    {pendingAcceptance.length > 0 && <FocusSection heading="Awaiting owner acceptance" icon={CircleAlert}>
+      <ul>{pendingAcceptance.map(item => <li key={item.id}>
+        <TicketLink item={item} edit={() => edit(item, "release")}>
+          <span>Review release</span>
+        </TicketLink>
+      </li>)}</ul>
+    </FocusSection>}
 
     <nav className="sq-overview-links" aria-label="Project workspaces">
       <WorkspaceLink view="tree" {...{ navigate, workspacePath }}>Work Tree</WorkspaceLink>

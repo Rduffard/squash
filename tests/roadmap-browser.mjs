@@ -50,6 +50,8 @@ test("Work Tree planning on the disposable ASP.NET and PostgreSQL fixture", {
   await create("Verified scope", { parentId: historical.id, status: "done" });
   await request(work + "/" + historical.id + "/release-delivery", { method: "POST",
     body: { revision: (await request(work)).revision, evidence: "Verified fixture scope" } });
+  await request(work + "/" + historical.id + "/release-review", { method: "POST",
+    body: { revision: (await request(work)).revision, outcome: "accepted" } });
   const priorDetail = await request(work + "/" + historical.id);
   const polish = await create("POLISH", { type: "release", roadmapOrder: 830 });
   const assurance = await create("ASSURANCE", { type: "release", roadmapOrder: 820, dueDate: "2027-01-20" });
@@ -259,7 +261,7 @@ test("Work Tree planning on the disposable ASP.NET and PostgreSQL fixture", {
     await request(deliveryPath, { actor, method: "POST", body: delivery, status: 403 });
   }
   dialog = await openRelease(viewer, qualification);
-  await dialog.getByText("Ready to deliver", { exact: true }).waitFor();
+  await dialog.getByText("Delivery pending", { exact: true }).waitFor();
   await dialog.getByText("Delivery not recorded", { exact: true }).waitFor();
   assert.equal(await dialog.getByRole("button", { name: "Record delivery" }).count(), 0);
   await dialog.getByText("Verification history", { exact: true }).click();
@@ -277,6 +279,9 @@ test("Work Tree planning on the disposable ASP.NET and PostgreSQL fixture", {
   await dialog.getByText("Fixture rollout record", { exact: true }).waitFor();
   await dialog.getByText("Scope recorded at delivery", { exact: true }).click();
   await dialog.getByText("#" + engineering.number + " " + engineering.title, { exact: true }).waitFor();
+  await dialog.getByText("Awaiting owner acceptance", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Accept Release" }).click();
+  await dialog.getByText("Accepted", { exact: true }).waitFor();
 
   dialog = await openRelease(mobileOwner, historical);
   await dialog.getByText("Verified fixture scope", { exact: true }).waitFor();

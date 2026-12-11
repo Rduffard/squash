@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronUp, Circle, Compass, Mountain, OctagonAlert } from "lucide-react";
 import MountainLandscape from "./MountainLandscape.jsx";
 import { surveyMountain } from "./mountainGeometry.js";
-import { isBlocked, targetComplete } from "./workModel.js";
+import { isBlocked, releaseStates, targetComplete } from "./workModel.js";
 
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const legend = [
@@ -19,6 +19,7 @@ function dateValue(date) {
 
 function targetState(item, details, current) {
   if (targetComplete(item)) return "done";
+  if (item.type === "release" && current) return "current";
   if ((item.type === "release" ? item.status === "blocked" : isBlocked(item)) || details.blocked.length) return "blocked";
   return current ? "current" : "planned";
 }
@@ -45,7 +46,8 @@ function JourneyStop({ point, width, selected, select, today, onNavigate }) {
   const active = item.id === selected?.id;
   const date = item.dueDate;
   const overdue = state !== "done" && date && date < today;
-  const stateLabel = state === "done" ? item.releaseVersion ? "Delivered" : "Complete" : current ? "Current" : "Upcoming";
+  const stateLabel = releaseStates[item.releaseState] ||
+    (state === "done" ? item.releaseVersion ? "Delivered" : "Complete" : current ? "Current" : "Upcoming");
   const StatusIcon = statusIcons[state];
   const { done, total } = item.progress;
   const description = [
@@ -54,7 +56,7 @@ function JourneyStop({ point, width, selected, select, today, onNavigate }) {
     stateLabel,
     state === "blocked" && "has blockers",
     overdue && "overdue",
-    item.releaseVersion && state !== "done" && (item.releaseReady ? "ready to deliver" : "readiness pending"),
+    !item.releaseState && item.releaseVersion && state !== "done" && (item.releaseReady ? "ready to deliver" : "readiness pending"),
     total ? `${done} of ${total} work units verified` : "no tracked work",
   ].filter(Boolean).join(", ");
 
