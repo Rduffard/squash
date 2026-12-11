@@ -19,7 +19,7 @@ function dateValue(date) {
 
 function targetState(item, details, current) {
   if (targetComplete(item)) return "done";
-  if (item.type === "release" && current) return "current";
+  if (item.releaseState && current) return "current";
   if ((item.type === "release" ? item.status === "blocked" : isBlocked(item)) || details.blocked.length) return "blocked";
   return current ? "current" : "planned";
 }
@@ -54,7 +54,7 @@ function JourneyStop({ point, width, selected, select, today, onNavigate }) {
     item.title,
     date ? fullDate.format(dateValue(date)) : "no due date",
     stateLabel,
-    state === "blocked" && "has blockers",
+    point.blocked && "has blockers",
     overdue && "overdue",
     !item.releaseState && item.releaseVersion && state !== "done" && (item.releaseReady ? "ready to deliver" : "readiness pending"),
     total ? `${done} of ${total} work units verified` : "no tracked work",
@@ -95,9 +95,12 @@ export default function ProjectJourney({
   const points = terrain.landmarks.map(point => {
     const { item } = point;
     const current = currentIds.has(item.id);
+    const details = targetDetails.get(item.id);
+    const state = targetState(item, details, current);
     return {
       ...point, current,
-      state: targetState(item, targetDetails.get(item.id), current),
+      state,
+      blocked: state === "blocked" || (state === "current" && (isBlocked(item) || details.blocked.length > 0)),
     };
   });
   const states = points.map(({ item, state }, index) => {
