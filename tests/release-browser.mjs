@@ -1641,8 +1641,6 @@ try {
   }
   console.log("Squash #132: descriptions, scoped rollups, legacy routing, permissions and work queues passed");
 
-  // The compatibility API has no release commands. Seed the versioned release
-  // projection fields that the production API returns alongside verified work.
   const versionedProject = await page.request.post(projectList, { headers: auth, data: { name: "Versioned roadmap fixture" } });
   assert.equal(versionedProject.status(), 201);
   const { _id: versionedId, slug: versionedSlug } = await versionedProject.json();
@@ -1675,9 +1673,9 @@ try {
     await browserPage.goto(`${origin}/projects/${versionedSlug}`);
     const versionedJourney = browserPage.getByRole("region", { name: "Project journey", exact: true });
     const chart = versionedJourney.getByRole("group", { name: "Delivery targets", exact: true });
-    const recorded = chart.getByRole("button", { name: /Recorded version, .*delivered, 1 of 1 work units verified/i });
-    const ready = chart.getByRole("button", { name: /Ready version, .*current, ready to deliver, 1 of 1 work units verified/i });
-    const gated = chart.getByRole("button", { name: /Gated version, .*upcoming, readiness pending, 1 of 1 work units verified/i });
+    const recorded = chart.getByRole("button", { name: /Recorded version, .*awaiting owner acceptance, 1 of 1 work units verified/i });
+    const ready = chart.getByRole("button", { name: /Ready version, .*delivery pending, 1 of 1 work units verified/i });
+    const gated = chart.getByRole("button", { name: /Gated version, .*verification outstanding, 1 of 1 work units verified/i });
     await recorded.waitFor();
     assert.deepEqual(await chart.getByRole("button").locator("strong").allTextContents(), [
       "Recorded version", "Ready version", "Gated version",
@@ -1685,15 +1683,23 @@ try {
     const activate = control => device === "mobile" ? control.tap() : control.click();
     await activate(ready);
     const readyDetail = versionedJourney.getByRole("region", { name: "Ready version", exact: true });
-    await readyDetail.getByText("Ready to deliver", { exact: true }).waitFor();
+    await readyDetail.getByText("Delivery pending", { exact: true }).waitFor();
     await readyDetail.getByText("Delivery not recorded", { exact: true }).waitFor();
     await activate(gated);
-    await versionedJourney.getByRole("region", { name: "Gated version", exact: true }).getByText("Readiness pending", { exact: true }).waitFor();
+    await versionedJourney.getByRole("region", { name: "Gated version", exact: true }).getByText("Verification outstanding", { exact: true }).waitFor();
     await activate(recorded);
-    await versionedJourney.getByRole("region", { name: "Recorded version", exact: true }).getByText("Delivered", { exact: true }).waitFor();
+    const recordedDetail = versionedJourney.getByRole("region", { name: "Recorded version", exact: true });
+    await recordedDetail.getByText("Awaiting owner acceptance", { exact: true }).waitFor();
+    assert.equal(await recorded.getAttribute("data-state"), "current");
     await screenshot(browserPage, `131-versioned-${device}`);
     console.log(`Squash #131: planning order, recorded delivery and readiness passed on ${device}`);
   }
+  await page.getByRole("region", { name: "Awaiting owner acceptance" }).getByRole("button", { name: /Recorded version/ }).click();
+  const reviewDialog = page.getByRole("dialog");
+  await reviewDialog.getByRole("button", { name: "Accept Release" }).click();
+  await reviewDialog.getByText("Accepted", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("group", { name: "Delivery targets", exact: true }).getByRole("button",
+    { name: /Recorded version, .*accepted/i }).getAttribute("data-state"), "done");
 
   const landscapeProject = await page.request.post(projectList, {
     headers: auth, data: { name: "Mountain expedition fixture" },
